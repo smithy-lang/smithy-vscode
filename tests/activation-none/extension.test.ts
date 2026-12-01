@@ -10,5 +10,8 @@ suite('activation-none', function () {
 
         await vscode.workspace.openTextDocument({ language: 'smithy', content: '$version: "2.0"\n' });
         await waitFor('the extension to activate', () => extension.isActive);
+
+        // The extension is already active, so this returns that activation's result and rejects if it failed.
+        await extension.activate();
     });
 });

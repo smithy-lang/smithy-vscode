@@ -7,6 +7,8 @@ suite('activation-smithy-file', function () {
         const extension = vscode.extensions.getExtension('smithy.smithy-vscode-extension');
         assert.ok(extension);
         assert.ok(extension.isActive);
-        return Promise.resolve();
+
+        // The extension is already active, so this returns that activation's result and rejects if it failed.
+        await extension.activate();
     });
 });
