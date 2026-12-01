@@ -3,6 +3,11 @@ import type { DecorationRenderOptions, Range, TextDocument, TextEditor, TextEdit
 import { suite, test, type Mock, type TestContext } from 'node:test';
 import { getDocUri, waitForServerStartup, vscode } from '../helper.ts';
 
+// Start lines of `ranges`, in order.
+function startLines(ranges: readonly Range[]): number[] {
+    return ranges.map((range) => range.start.line).sort((a, b) => a - b);
+}
+
 // Runs the `operation` selector with an active editor on `document`, and returns the lines it decorated, in order.
 async function runSelector(t: TestContext, document: Pick<TextDocument, 'uri' | 'fileName'>): Promise<number[]> {
     await waitForServerStartup();
@@ -18,7 +23,7 @@ async function runSelector(t: TestContext, document: Pick<TextDocument, 'uri' | 
     t.mock.getter(vscode.window, 'activeTextEditor', () => editor);
     await vscode.commands.executeCommand('smithy.runSelector');
     assert.ok(decorated, 'setDecorations was not called');
-    return decorated.map((range) => range.start.line).sort((a, b) => a - b);
+    return startLines(decorated);
 }
 
 // Lines of the operations in `document`, which the `operation` selector decorates.
@@ -63,11 +68,6 @@ function trackDecorations(t: TestContext, editor: TextEditor) {
     }));
 
     return tracked;
-}
-
-// Start lines of `ranges`, in order.
-function startLines(ranges: readonly Range[]): number[] {
-    return ranges.map((range) => range.start.line).sort((a, b) => a - b);
 }
 
 suite('selector', function () {
