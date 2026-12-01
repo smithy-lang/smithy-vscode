@@ -173,7 +173,7 @@ suite('selector', function () {
             await vscode.commands.executeCommand('smithy.runSelector');
 
             assert.equal(setDecorations.mock.callCount(), 0);
-            // Existing decorations stay, since they're cleared by replacing the decoration type.
+            // clear() always creates a new type, so no call means nothing was cleared.
             assert.equal(createType.mock.callCount(), 0);
         });
     }
@@ -186,7 +186,6 @@ suite('selector', function () {
         t.mock.method(vscode.window, 'showInputBox', async () => 'operation');
 
         await vscode.commands.executeCommand('smithy.runSelector');
-        // Existing decorations stay, since they're cleared by replacing the decoration type.
         assert.equal(createType.mock.callCount(), 0);
     });
 });
