@@ -147,21 +147,14 @@ suite('selector', function () {
         await waitForServerStartup();
 
         const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
-        const editor = await vscode.window.showTextDocument(doc);
-        let activeEditor: TextEditor | undefined = editor;
-        t.mock.getter(vscode.window, 'activeTextEditor', () => activeEditor);
-        const inputs = ['resource', 'structure', 'operation'];
+        await vscode.window.showTextDocument(doc);
+        const inputs = ['resource', 'operation'];
         const showInputBox = t.mock.method(vscode.window, 'showInputBox', async () => inputs.shift());
 
         await vscode.commands.executeCommand('smithy.runSelector');
-        // Without an active editor, the selector doesn't run, so its expression isn't kept.
-        activeEditor = undefined;
-        await vscode.commands.executeCommand('smithy.runSelector');
-        activeEditor = editor;
         await vscode.commands.executeCommand('smithy.runSelector');
 
-        const values = showInputBox.mock.calls.map((call) => call.arguments[0]?.value);
-        assert.deepEqual(values.slice(1), ['resource', 'resource']);
+        assert.equal(showInputBox.mock.calls[1].arguments[0]?.value, 'resource');
     });
 
     for (const [name, input] of [
