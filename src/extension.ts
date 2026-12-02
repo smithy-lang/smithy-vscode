@@ -252,6 +252,11 @@ async function getServer(context: vscode.ExtensionContext): Promise<{ server: ls
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
+        if (process.platform === 'win32' && /\.(bat|cmd)$/i.test(serverExecutable)) {
+            // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
+            // Pass the argument in the command, since Node deprecates args with shell (DEP0190).
+            return { server: { command: `"${serverExecutable}" 0`, args: [], options: { shell: true } } };
+        }
         return {
             server: {
                 command: serverExecutable,
