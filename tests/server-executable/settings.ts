@@ -1,17 +1,27 @@
 import { cpSync, readdirSync, rmSync } from 'fs';
-import { basename, resolve } from 'path';
+import { basename, delimiter, resolve } from 'path';
 import * as assert from 'assert';
 
-// Runs the language server from a launch script outside the extension's install directory.
+// Runs the language server by name from a directory on PATH, outside the extension's install directory.
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {
-    const installDir = copyLanguageServer(userDataDir, resolve(testDataPath, 'server-executable'));
-    const launchScript = process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server';
+    copyLanguageServer(userDataDir, installDir(testDataPath));
     return {
-        'smithy.server.executable': resolve(installDir, 'bin', launchScript),
+        'smithy.server.executable':
+            process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server',
         // Both are ignored because smithy.server.executable is set. On their own, each makes activation reject.
         'smithy.server.version': '0.1',
         'smithy.server.javaHome': resolve(testDataPath, 'server-executable-java-home-missing'),
     };
+}
+
+export function env({ testDataPath }: { testDataPath: string }) {
+    // On Windows, the variable is usually named Path.
+    const name = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+    return { [name]: [resolve(installDir(testDataPath), 'bin'), process.env[name]].join(delimiter) };
+}
+
+function installDir(testDataPath: string): string {
+    return resolve(testDataPath, 'server-executable');
 }
 
 // Copies the language server that the activation suite installed to `installDir`.

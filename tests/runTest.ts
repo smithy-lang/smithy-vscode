@@ -8,7 +8,8 @@ import * as assert from 'assert';
 
 // Each directory under tests/ with a workspace is a suite, which runs the *.test.ts files in its
 // directory against tests/<suite>/workspace. A suite can also have a settings.ts, whose default
-// export returns user settings for its run. To save starting VS Code and the language server for
+// export returns user settings for its run, and whose optional `env` export returns environment
+// variables for its extension host. To save starting VS Code and the language server for
 // every suite, suites share one VS Code instance, opened on a multi-root workspace with each suite's
 // workspace as a folder.
 const suites = readdirSync(import.meta.dirname)
@@ -76,9 +77,11 @@ async function go() {
         // Load the settings only now, since they may depend on earlier runs, such as the language
         // server they downloaded.
         let settings = {};
+        let env = {};
         if (run.settingsPath && existsSync(run.settingsPath)) {
-            const { default: getSettings } = await import(pathToFileURL(run.settingsPath).href);
+            const { default: getSettings, env: getEnv } = await import(pathToFileURL(run.settingsPath).href);
             settings = await getSettings({ testDataPath, userDataDir });
+            env = getEnv?.({ testDataPath }) ?? {};
         }
         writeFileSync(
             resolve(userDataDir, 'User', 'settings.json'),
@@ -92,6 +95,7 @@ async function go() {
             extensionDevelopmentPath,
             extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
             extensionTestsEnv: {
+                ...env,
                 SUITE_DIRS: run.suites.map((suite) => resolve(import.meta.dirname, suite)).join(delimiter),
             },
             launchArgs: [

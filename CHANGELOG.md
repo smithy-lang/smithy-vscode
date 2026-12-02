@@ -6,6 +6,7 @@
 - Changed the extension to restart smithy-language-server when `smithy.server.version` changes, instead of asking you to reload the window. The running server keeps running while the new version downloads, and keeps running if the download fails or the version isn't supported [#233](https://github.com/smithy-lang/smithy-vscode/pull/233)
 - Fixed `Smithy:Selector:Run` not highlighting matching shapes on Windows or when the file path contains a space [#244](https://github.com/smithy-lang/smithy-vscode/pull/244)
 - Fixed the language server failing to start on Windows when `smithy.server.executable` is a `.bat` or `.cmd` file [#248](https://github.com/smithy-lang/smithy-vscode/pull/248)
+- Fixed the language server failing to start on Windows when `smithy.server.executable` is the name of a `.bat` or `.cmd` file on PATH [#255](https://github.com/smithy-lang/smithy-vscode/pull/255)
 
 ## 0.11.1 (2026-11-24)
 
