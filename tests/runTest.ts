@@ -16,11 +16,17 @@ const suites = readdirSync(import.meta.dirname)
     .sort();
 
 // Suites that need their own VS Code instance:
-// - activation: checks that smithy-build.json alone activates the extension, which the other
-//   suites' .smithy files would also do.
+// - activation-none: checks that the extension doesn't activate until a Smithy document opens.
+//   The other suites' files would activate it at startup.
+// - activation-smithy-build: checks that smithy-build.json alone activates the extension, which the
+//   other suites' .smithy files would also do.
+// - activation-smithy-file: checks that a .smithy file alone activates the extension, which the
+//   other suites' smithy-build.json files would also do.
 // - Suites with a settings.ts, since user settings apply to the whole instance.
 const isolatedSuites = [
-    'activation',
+    'activation-none',
+    'activation-smithy-build',
+    'activation-smithy-file',
     ...suites.filter((suite) => existsSync(resolve(import.meta.dirname, suite, 'settings.ts'))),
 ];
 

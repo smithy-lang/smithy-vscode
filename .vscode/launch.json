@@ -30,7 +30,9 @@
             "type": "pickString",
             "description": "Test suite to run",
             "options": [
-                "activation",
+                "activation-none",
+                "activation-smithy-build",
+                "activation-smithy-file",
                 "diagnostics",
                 "formatter",
                 "language-features",
