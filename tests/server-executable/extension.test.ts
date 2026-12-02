@@ -7,9 +7,9 @@ suite('server-executable', function () {
     const mainUri = getDocUri(import.meta.dirname, 'main.smithy');
     const isPublished = () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString());
 
-    test('Should run smithy.server.executable, ignoring smithy.server.version and smithy.server.javaHome', async () => {
+    test('Should run smithy.server.executable by name from PATH, ignoring smithy.server.version and smithy.server.javaHome', async () => {
         const executable = vscode.workspace.getConfiguration('smithy').get<string>('server.executable');
-        assert.ok(executable, 'runTest.ts should set smithy.server.executable for this suite');
+        assert.match(executable ?? '', /^smithy-language-server(\.bat)?$/);
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), '0.1');
         assert.ok(vscode.workspace.getConfiguration('smithy').get('server.javaHome'));
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
