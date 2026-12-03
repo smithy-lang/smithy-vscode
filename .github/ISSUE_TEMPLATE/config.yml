@@ -1,0 +1,6 @@
+blank_issues_enabled: true
+
+contact_links:
+  - name: Smithy Language Server bug or feature request
+    url: https://github.com/smithy-lang/smithy-language-server/issues/new
+    about: Report a bug or request a feature in smithy-language-server, for example from an editor other than VS Code. If you're not sure where it belongs, use the forms here.
