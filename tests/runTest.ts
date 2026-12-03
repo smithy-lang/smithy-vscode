@@ -108,6 +108,9 @@ async function go() {
                 // for every suite. Only show warnings and errors. This also hides extension host
                 // stdout, so helper.ts writes the test report to stderr.
                 '--log=warn',
+                // The Smithy output channel isn't in the test output, so log it in full, including
+                // LSP message traces. CI uploads the logs when the tests fail.
+                '--log=smithy.smithy-vscode-extension:trace',
                 // Keep test windows hidden so they don't take focus.
                 ...(supportsHiddenWindow ? ['--hidden-window'] : []),
             ],
