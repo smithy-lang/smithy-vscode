@@ -95,6 +95,9 @@ jobs:
       # VS Code install restored by "Cache VS Code download".
       VSCODE_TEST_VERSION: ${{ matrix.vscode-version == 'stable' && needs.versions.outputs.vscode-stable || matrix.vscode-version }}
       LSP_VERSION: ${{ needs.versions.outputs.lsp }}
+      # Where the language server resolves the fixtures' Maven dependencies, so "Cache Maven
+      # dependencies" caches the same path on every OS.
+      SMITHY_MAVEN_CACHE: ${{ github.workspace }}/.vscode-test/maven-repository
     defaults:
       run:
         shell: bash
@@ -135,11 +138,10 @@ jobs:
         if: steps.language-server-cache.outputs.cache-hit == 'true'
         run: find .vscode-test/user-data/User/globalStorage/smithy.smithy-vscode-extension/language-server -name '.in-use-*' -exec touch {} +
 
-      # The language server resolves the fixtures' Maven dependencies into ~/.m2/repository.
       - name: Cache Maven dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.m2/repository
+          path: .vscode-test/maven-repository
           key: maven-${{ runner.os }}-${{ env.LSP_VERSION }}-${{ hashFiles('tests/*/workspace/**/smithy-build.json') }}
 
       - name: Run tests
