@@ -146,13 +146,25 @@ jobs:
 
       - name: Run tests
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         # xvfb provides a display. dbus-run-session provides a session bus so Electron doesn't log
         # dbus connection errors. The bus config has no service directories, so dbus-daemon doesn't
         # log failed attempts to start org.freedesktop.systemd1.
         run: dbus-run-session --config-file=.github/ci/dbus-session.conf -- xvfb-run -a npm run test-extension
       - name: Run tests
         if: runner.os != 'Linux'
+        timeout-minutes: 10
         run: npm run test-extension
+      # The Maven repository shows which dependencies were downloaded, including partial downloads.
+      - name: Upload VS Code logs and Maven repository
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-${{ matrix.os }}-${{ matrix.vscode-version }}
+          path: |
+            .vscode-test/user-data/logs
+            .vscode-test/maven-repository
+          retention-days: 14
 
   ci-gate:
     name: ci-gate
