@@ -164,6 +164,7 @@ jobs:
           path: |
             .vscode-test/user-data/logs
             .vscode-test/maven-repository
+          include-hidden-files: true
           retention-days: 14
 
   ci-gate:
