@@ -1,6 +1,6 @@
 import { DOMParser } from '@xmldom/xmldom';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { basename, delimiter, join } from 'path';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
@@ -253,9 +253,18 @@ async function getServer(context: vscode.ExtensionContext): Promise<{ server: ls
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
         if (process.platform === 'win32' && /\.(bat|cmd)$/i.test(serverExecutable)) {
+            // cmd.exe expands %~dp0 to the wrong directory for a quoted batch file that it finds on PATH,
+            // so run the full path.
+            const path =
+                basename(serverExecutable) === serverExecutable
+                    ? (process.env.PATH ?? '')
+                          .split(delimiter)
+                          .map((dir) => join(dir, serverExecutable))
+                          .find((file) => existsSync(file)) ?? serverExecutable
+                    : serverExecutable;
             // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
             // Pass the argument in the command, since Node deprecates args with shell (DEP0190).
-            return { server: { command: `"${serverExecutable}" 0`, args: [], options: { shell: true } } };
+            return { server: { command: `"${path}" 0`, args: [], options: { shell: true } } };
         }
         return {
             server: {
