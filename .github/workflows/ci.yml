@@ -151,6 +151,16 @@ jobs:
       - name: Run tests
         if: runner.os != 'Linux'
         run: npm run test-extension
+      - name: DEBUG Find the Maven repository
+        if: always() && runner.os == 'Windows'
+        run: |
+          echo "HOME=$HOME USERPROFILE=$USERPROFILE"
+          node -p "require('os').homedir()"
+          java=$(find ".vscode-test/user-data/User/globalStorage/smithy.smithy-vscode-extension/language-server/$LSP_VERSION" -name java.exe | head -1)
+          echo "java=$java"
+          "$java" -XshowSettings:properties -version 2>&1 | grep -E 'user\.(home|name)' || true
+          ls -la ~/.m2 "$USERPROFILE/.m2" || true
+          find /c/Users /d -name 'smithy-aws-traits-1.40.0.jar' 2>/dev/null || true
 
   ci-gate:
     name: ci-gate
