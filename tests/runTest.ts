@@ -23,11 +23,14 @@ const suites = readdirSync(import.meta.dirname)
 //   other suites' .smithy files would also do.
 // - activation-smithy-file: checks that a .smithy file alone activates the extension, which the
 //   other suites' smithy-build.json files would also do.
+// - activation-smithy-project: checks that .smithy-project.json alone activates the extension, which
+//   the other suites' files would also do.
 // - Suites with a settings.ts, since user settings apply to the whole instance.
 const isolatedSuites = [
     'activation-none',
     'activation-smithy-build',
     'activation-smithy-file',
+    'activation-smithy-project',
     ...suites.filter((suite) => existsSync(resolve(import.meta.dirname, suite, 'settings.ts'))),
 ];
 

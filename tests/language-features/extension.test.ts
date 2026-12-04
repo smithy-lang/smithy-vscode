@@ -206,25 +206,30 @@ suite('language-features', function () {
         );
     });
 
-    test('Should show hovers in smithy-build.json', async () => {
-        const uri = getDocUri(import.meta.dirname, 'smithy-build.json');
-        const buildDoc = await vscode.workspace.openTextDocument(uri);
-        await vscode.window.showTextDocument(buildDoc);
+    for (const [file, key, docs] of [
+        ['smithy-build.json', 'version', /Defines the version of smithy-build/],
+        ['.smithy-project.json', 'sources', /List of file or directory paths containing the source Smithy files/],
+    ] as const) {
+        test(`Should show hovers in ${file}`, async () => {
+            const uri = getDocUri(import.meta.dirname, file);
+            const buildDoc = await vscode.workspace.openTextDocument(uri);
+            await vscode.window.showTextDocument(buildDoc);
 
-        // The server only starts handling the file once it has opened it.
-        const hovers = await waitFor(
-            'a hover for the version key',
-            async () => {
-                const hovers = await vscode.commands.executeCommand<Hover[]>(
-                    'vscode.executeHoverProvider',
-                    uri,
-                    positionOf(buildDoc, '"version"', 1)
-                );
-                return hovers.length > 0 && hovers;
-            },
-            30_000
-        );
+            // The server only starts handling the file once it has opened it.
+            const hovers = await waitFor(
+                `a hover for the ${key} key`,
+                async () => {
+                    const hovers = await vscode.commands.executeCommand<Hover[]>(
+                        'vscode.executeHoverProvider',
+                        uri,
+                        positionOf(buildDoc, `"${key}"`, 1)
+                    );
+                    return hovers.length > 0 && hovers;
+                },
+                30_000
+            );
 
-        assert.match(hoverText(hovers), /Defines the version of smithy-build/);
-    });
+            assert.match(hoverText(hovers), docs);
+        });
+    }
 });
