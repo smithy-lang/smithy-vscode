@@ -1,4 +1,4 @@
-import { after, before, suite, test } from 'node:test';
+import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
 import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
@@ -144,6 +144,83 @@ suite('server-version', function () {
         assert.ok(isPublished());
     });
 
+    // Each test opens the picker from latest.release and leaves it there.
+    suite('Version picker', () => {
+        const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
+        const getVersion = () => vscode.workspace.getConfiguration('smithy').get('server.version');
+
+        const feedOf = (tags: string[]) =>
+            `<feed xmlns="http://www.w3.org/2005/Atom">${tags
+                .map((tag) => `<entry><id>tag:github.com,2008:Repository/318516123/${tag}</id></entry>`)
+                .join('')}</feed>`;
+
+        // Answers requests for the releases feed with `respond`, and passes other requests through.
+        // Restored automatically when the test finishes.
+        const stubReleasesFeed = (t: TestContext, respond: () => Promise<Response>) => {
+            const fetch = globalThis.fetch;
+            t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
+                input.toString() === releasesFeedUrl ? respond() : fetch(input, init)
+            );
+        };
+
+        test("Should list versions newest first, leaving out versions below 0.4.0 and tags that aren't versions", async (t) => {
+            const tags = ['0.9.0', '0.3.0', 'v0.9.1', '0.10.0', '0.9.1-rc.1', '0.4.0', '0.9', '0.2.4'];
+            stubReleasesFeed(t, async () => new Response(feedOf(tags)));
+            let items: readonly string[] | undefined;
+            t.mock.method(vscode.window, 'showQuickPick', async (picked: readonly string[]) => {
+                items = picked;
+                return undefined;
+            });
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.deepEqual(items, ['0.10.0', '0.9.0', '0.4.0']);
+        });
+
+        test('Should leave smithy.server.version unchanged when the picker is cancelled', async (t) => {
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 1);
+            assert.equal(getVersion(), LATEST_RELEASE);
+        });
+
+        test("Should show an error when the releases feed can't be fetched", async (t) => {
+            stubReleasesFeed(t, async () => {
+                throw new TypeError('fetch failed');
+            });
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+        });
+
+        test('Should show an error when the releases feed responds with an error status', async (t) => {
+            stubReleasesFeed(t, async () => new Response('<html><body>Not Found</body></html>', { status: 404 }));
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+        });
+
+        test('Should not open the picker when the releases feed lists no supported versions', async (t) => {
+            stubReleasesFeed(t, async () => new Response(feedOf(['0.3.0', '0.2.4'])));
+            t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.equal(getVersion(), LATEST_RELEASE);
+        });
+    });
+
     test('Should keep the server running when the status bar picks the version it runs', async () => {
         const since = stops.length;
         let done = false;
@@ -163,6 +240,7 @@ suite('server-version', function () {
         );
         await toggled;
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), newestVersion);
+        assert.equal(vscode.workspace.getConfiguration('smithy').inspect('server.version')?.globalValue, newestVersion);
         await setTimeout(3000);
         assert.equal(stops.length, since);
         assert.ok(isPublished());
