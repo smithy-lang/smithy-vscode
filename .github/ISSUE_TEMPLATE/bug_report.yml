@@ -1,0 +1,80 @@
+name: Bug report
+
+description: Report a problem with the Smithy extension or language server.
+
+labels: ["bug"]
+
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: >-
+        What went wrong, and what did you expect? If you're not sure whether the problem is in the extension or the
+        language server, report it here.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal Smithy model and smithy-build.json if the problem depends on them.
+      placeholder: |
+        1. Open a folder containing ...
+        2. ...
+
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension version
+      description: Shown on the extension's page in the Extensions view.
+      placeholder: "0.11.1"
+    validations:
+      required: true
+
+  - type: input
+    id: server-version
+    attributes:
+      label: Language server version
+      description: >-
+        Shown in the "Using smithy-language-server ..." line of the Smithy output channel
+        (View > Output, then select Smithy). If you set smithy.server.executable, say so.
+      placeholder: "0.9.0"
+
+  - type: input
+    id: editor
+    attributes:
+      label: Editor and version
+      description: For example VS Code, Kiro or Cursor. Shown in Help > About.
+      placeholder: "VS Code 1.107.0"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and architecture
+      placeholder: "macOS 26.1 arm64"
+    validations:
+      required: true
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: Smithy settings
+      description: Any smithy.* settings you changed from their defaults.
+      render: json
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Logs help us find the cause. To collect them:
+
+        1. Run "Developer: Set Log Level...", select Smithy, then select Trace.
+        2. Reproduce the problem.
+        3. Run "Developer: Open Extension Logs Folder", open the smithy.smithy-vscode-extension folder, and attach Smithy.log here.
+
+        Issues are public. Trace logs include the full text of every file you open, so remove anything private before attaching them. If your models are private, skip step 1 and attach the log at the default level instead.
