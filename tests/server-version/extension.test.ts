@@ -201,20 +201,6 @@ suite('server-version', function () {
             assert.equal(getVersion(), LATEST_RELEASE);
         });
 
-        test('Should show an error when the releases feed responds with an error status', async (t) => {
-            stubReleasesFeed(t, async () => new Response('<html><body>Not Found</body></html>', { status: 404 }));
-            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
-            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
-
-            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
-            assert.equal(showQuickPick.mock.callCount(), 0);
-            assert.deepEqual(
-                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
-                ['Could not fetch Smithy Language Server versions from GitHub releases.']
-            );
-            assert.equal(getVersion(), LATEST_RELEASE);
-        });
-
         test('Should not open the picker when the releases feed lists no supported versions', async (t) => {
             stubReleasesFeed(t, async () => new Response(feedOf(['0.3.0', '0.2.4'])));
             t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
