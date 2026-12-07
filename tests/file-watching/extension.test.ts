@@ -34,8 +34,36 @@ suite('file-watching', function () {
     });
 
     test('Should load a Smithy file created in a source directory', async (t) => {
+        if (process.platform === 'win32') {
+            // The server's watcher patterns never match on Windows.
+            t.skip('https://github.com/smithy-lang/smithy-language-server/issues/313');
+            return;
+        }
+
         const newUri = getDocUri(import.meta.dirname, 'model/new.smithy');
         t.after(() => rmSync(newUri.fsPath, { force: true }));
+
+        // VS Code's workspace watcher, which reports the events the client watches for, starts some
+        // time after the window opens. Events before then are lost, so wait until it reports a probe file.
+        const probeUri = getDocUri(import.meta.dirname, 'watcher-probe.txt');
+        const watcher = vscode.workspace.createFileSystemWatcher('**/watcher-probe.txt', false, false, true);
+
+        let watching = false;
+        watcher.onDidCreate(() => (watching = true));
+        watcher.onDidChange(() => (watching = true));
+        t.after(() => {
+            watcher.dispose();
+            rmSync(probeUri.fsPath, { force: true });
+        });
+
+        await waitFor(
+            'the workspace watcher to report a file change',
+            () => {
+                writeFileSync(probeUri.fsPath, String(Date.now()));
+                return watching;
+            },
+            30_000
+        );
 
         writeFileSync(newUri.fsPath, '$version: "2.0"\n\nnamespace example.weather\n\nfloat ChanceOfRain\n');
         await waitForDefinition('ChanceOfRain', newUri);
@@ -44,6 +72,7 @@ suite('file-watching', function () {
     test('Should reload the project when a source is added to smithy-build.json', async (t) => {
         const buildFile = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'smithy-build.json'));
         const original = buildFile.getText();
+
         t.after(async () => {
             const edit = new vscode.WorkspaceEdit();
             edit.replace(buildFile.uri, new vscode.Range(0, 0, buildFile.lineCount, 0), original);
@@ -57,6 +86,7 @@ suite('file-watching', function () {
             new vscode.Range(0, 0, buildFile.lineCount, 0),
             original.replace('["model"]', '["model", "extra"]')
         );
+
         assert.ok(await vscode.workspace.applyEdit(edit));
         assert.ok(await buildFile.save());
         await waitForDefinition('CityId', getDocUri(import.meta.dirname, 'extra/types.smithy'));
