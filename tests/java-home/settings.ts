@@ -4,12 +4,14 @@ import * as assert from 'assert';
 
 // Runs the language server with a Java installation outside its own directory.
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {
-    return { 'smithy.server.javaHome': copyJavaRuntime(userDataDir, resolve(testDataPath, 'java-home')) };
+    const { javaHome, version } = copyJavaRuntime(userDataDir, resolve(testDataPath, 'java-home'));
+    // Pinned to the installed version, so getServer doesn't resolve latest.release over the network.
+    return { 'smithy.server.javaHome': javaHome, 'smithy.server.version': version };
 }
 
 // Copies the Java runtime included in the language server download, which the activation suite
 // installed, to `javaHome`.
-function copyJavaRuntime(userDataDir: string, javaHome: string): string {
+function copyJavaRuntime(userDataDir: string, javaHome: string): { javaHome: string; version: string } {
     const installRoot = resolve(
         userDataDir,
         'User',
@@ -24,5 +26,5 @@ function copyJavaRuntime(userDataDir: string, javaHome: string): string {
     for (const dir of ['bin', 'conf', 'lib']) {
         cpSync(resolve(installRoot, newest, dir), resolve(javaHome, dir), { recursive: true });
     }
-    return javaHome;
+    return { javaHome, version: newest };
 }
