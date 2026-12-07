@@ -1,5 +1,9 @@
 # Smithy VSCode Extension Changelog
 
+## next
+
+- Changed the extension to restart smithy-language-server when `smithy.server.javaHome` changes, instead of requiring a window reload. The running server keeps running if the new path has no `bin/java` [#268](https://github.com/smithy-lang/smithy-vscode/pull/268)
+
 ## 0.11.2 (2026-12-04)
 
 - Fixed the language server version picker listing versions from Maven Central that aren't on GitHub releases yet. It now lists the 10 most recently published GitHub releases [#231](https://github.com/smithy-lang/smithy-vscode/pull/231)

@@ -1,14 +1,99 @@
-import { suite, test } from 'node:test';
+import { after, before, suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
-import { getDocUri, waitForPublishedDiagnostics, vscode } from '../helper.ts';
+import { sep } from 'path';
+import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
 
+// A restart takes a few seconds, since the language server is already installed.
+const RESTART_TIMEOUT_MS = 30_000;
+
+// Each test after the first changes smithy.server.javaHome from the value the previous test left.
 suite('java-home', function () {
+    const mainUri = getDocUri(import.meta.dirname, 'main.smithy');
+    // The Java installation settings.ts set.
+    let javaHome: string;
+
+    // Times at which the language server stopped. The client clears its diagnostics when the server
+    // stops, and the new server publishes them again once it starts.
+    const stops: number[] = [];
+
+    // Whether the listener last saw diagnostics for main.smithy. VS Code delays diagnostics change
+    // events by up to 50 ms and merges them, so tests wait on this, not on getDiagnostics().
+    let published = true;
+
+    let listener: { dispose(): void } | undefined;
+
+    const isPublished = () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString());
+
+    const setJavaHome = (value: string | undefined) =>
+        vscode.workspace.getConfiguration('smithy').update('server.javaHome', value, vscode.ConfigurationTarget.Global);
+
+    // Waits until the server has stopped once more and the new server has started.
+    const waitForRestart = async (since: number) => {
+        await waitFor('a language server restart', () => stops.length > since && published, RESTART_TIMEOUT_MS);
+        assert.equal(stops.length, since + 1);
+    };
+
+    before(async () => {
+        javaHome = vscode.workspace.getConfiguration('smithy').get<string>('server.javaHome')!;
+        assert.ok(javaHome, 'settings.ts should set smithy.server.javaHome for this suite');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
+        await waitForPublishedDiagnostics(mainUri);
+
+        listener = vscode.languages.onDidChangeDiagnostics(() => {
+            if (published && !isPublished()) {
+                stops.push(Date.now());
+            }
+            published = isPublished();
+        });
+    });
+
+    after(() => listener?.dispose());
+
     test('Should run the language server with smithy.server.javaHome', async () => {
-        const javaHome = vscode.workspace.getConfiguration('smithy').get<string>('server.javaHome');
-        assert.ok(javaHome, 'runTest.ts should set smithy.server.javaHome for this suite');
-        const smithyMainUri = getDocUri(import.meta.dirname, 'main.smithy');
-        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(smithyMainUri));
-        await waitForPublishedDiagnostics(smithyMainUri);
-        assert.deepStrictEqual(vscode.languages.getDiagnostics(smithyMainUri), []);
+        assert.deepStrictEqual(vscode.languages.getDiagnostics(mainUri), []);
+    });
+
+    test('Should keep the server running when changed to the same path with a trailing separator', async () => {
+        const since = stops.length;
+        await setJavaHome(javaHome + sep);
+        await setTimeout(3000);
+        assert.equal(stops.length, since);
+        assert.ok(isPublished());
+    });
+
+    test('Should keep the server running when changed to a path with no java executable', async (t) => {
+        const since = stops.length;
+        // Restored automatically when the test finishes.
+        const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+        await setJavaHome(`${javaHome}-missing`);
+        await waitFor('the error message', () => showErrorMessage.mock.callCount() > 0, RESTART_TIMEOUT_MS);
+        assert.match(
+            String(showErrorMessage.mock.calls[0].arguments[0]),
+            /smithy\.server\.javaHome is set to .*-missing, but .* doesn't exist\./
+        );
+        await setTimeout(3000);
+        assert.equal(stops.length, since);
+        assert.ok(isPublished());
+    });
+
+    test('Should keep the server running when changed back to its path after a failed change', async () => {
+        const since = stops.length;
+        await setJavaHome(javaHome);
+        await setTimeout(3000);
+        assert.equal(stops.length, since);
+        assert.ok(isPublished());
+    });
+
+    test('Should restart the server when removed', async () => {
+        const since = stops.length;
+        await setJavaHome(undefined);
+        await waitForRestart(since);
+    });
+
+    test('Should restart the server when set', async () => {
+        const since = stops.length;
+        await setJavaHome(javaHome);
+        await waitForRestart(since);
     });
 });
