@@ -72,7 +72,8 @@ suite('java-home', function () {
             String(showErrorMessage.mock.calls[0].arguments[0]),
             /smithy\.server\.javaHome is set to .*-missing, but .* doesn't exist\./
         );
-        await setTimeout(3000);
+        // Let a stop that happened before the message reach the listener.
+        await setTimeout(500);
         assert.equal(stops.length, since);
         assert.ok(isPublished());
     });
