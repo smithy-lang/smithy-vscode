@@ -177,6 +177,7 @@ suite('server-version', function () {
         });
 
         test('Should leave smithy.server.version unchanged when the picker is cancelled', async (t) => {
+            stubReleasesFeed(t, async () => new Response(feedOf(['0.9.0'])));
             const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
 
             await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
