@@ -114,11 +114,15 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             // Download before stopping the running server, which keeps running if this fails.
             ({ server, version: resolvedVersion } = await getServer(context));
         } catch (err) {
-            logger.error(`Couldn't restart smithy-language-server with ${version}: ${err}`);
+            // Name the version only if smithy.server.version changed. Errors don't always name it: when
+            // the network is down, fetch throws "fetch failed" without the URL.
+            const withVersion = changed.includes('smithy.server.version') ? ` with ${version}` : '';
+            logger.error(`Couldn't restart smithy-language-server${withVersion}: ${err}`);
             if (!(err instanceof ShownError)) {
-                vscode.window.showErrorMessage(
-                    `Couldn't switch Smithy Language Server to ${version}: ${err instanceof Error ? err.message : err}`
-                );
+                const action = withVersion
+                    ? `switch Smithy Language Server to ${version}`
+                    : 'restart Smithy Language Server';
+                vscode.window.showErrorMessage(`Couldn't ${action}: ${err instanceof Error ? err.message : err}`);
             }
             return;
         }
