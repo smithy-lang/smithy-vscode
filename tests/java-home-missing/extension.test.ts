@@ -1,6 +1,6 @@
 import { suite, test } from 'node:test';
 import * as assert from 'assert';
-import { vscode } from '../helper.ts';
+import { getDocUri, waitFor, vscode } from '../helper.ts';
 
 suite('java-home-missing', function () {
     test('Should fail activation when smithy.server.javaHome has no java executable', async () => {
@@ -10,5 +10,22 @@ suite('java-home-missing', function () {
             async () => ext.activate(),
             /smithy\.server\.javaHome is set to .*, but .* doesn't exist\./
         );
+    });
+
+    test('Should start the server when smithy.server.javaHome is removed after activation failed', async (t) => {
+        const mainUri = getDocUri(import.meta.dirname, 'main.smithy');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.javaHome', undefined, vscode.ConfigurationTarget.Global);
+        await waitFor(
+            'diagnostics to be published for main.smithy',
+            () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString()),
+            30_000
+        );
+
+        // Restored automatically when the test finishes.
+        t.mock.method(vscode.window, 'showInputBox', async () => 'string');
+        await vscode.commands.executeCommand('smithy.runSelector');
     });
 });
