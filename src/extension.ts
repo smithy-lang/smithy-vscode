@@ -1,6 +1,6 @@
 import { DOMParser } from '@xmldom/xmldom';
-import { existsSync } from 'fs';
-import { basename, delimiter, join } from 'path';
+import { existsSync, statSync } from 'fs';
+import { basename, delimiter, join, resolve } from 'path';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
@@ -45,8 +45,8 @@ export async function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('smithy.runSelector', selectorHandler.run, selectorHandler),
         vscode.commands.registerCommand('smithy.clearSelector', selectorHandler.clear, selectorHandler),
         vscode.workspace.onDidChangeConfiguration((e) => {
-            const changed = ['smithy.server.version', 'smithy.server.javaHome'].filter((setting) =>
-                e.affectsConfiguration(setting)
+            const changed = ['smithy.server.version', 'smithy.server.javaHome', 'smithy.server.executable'].filter(
+                (setting) => e.affectsConfiguration(setting)
             );
             if (changed.length > 0) {
                 restartServer(context, changed);
@@ -108,11 +108,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
 function restartServer(context: vscode.ExtensionContext, changed: string[]): void {
     queueServerUpdate(async () => {
         const version = config.getServerVersion();
-        // smithy.server.executable ignores smithy.server.version and smithy.server.javaHome.
-        if (config.getServerExecutable()) {
-            return;
-        }
-        logger.info(`${changed.join(' and ')} changed`);
+        logger.info(`${new Intl.ListFormat('en').format(changed)} changed`);
 
         let server: lsp.Executable;
         let resolvedVersion: string | undefined;
@@ -136,12 +132,14 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             return;
         }
 
+        // getServer already logged the executable, if any.
+        const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
         if (JSON.stringify([server.command, server.args]) === serverCommand && client?.isRunning()) {
-            logger.info(`smithy-language-server ${resolvedVersion} is already running, not restarting it`);
+            logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
             return;
         }
 
-        logger.info(`Restarting smithy-language-server with ${resolvedVersion}`);
+        logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
         await startClient(server, resolvedVersion).catch((err) =>
             logger.error(`smithy-language-server failed to start: ${err}`)
@@ -272,6 +270,16 @@ async function getServer(
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
+
+        // Check before the running server, if any, is stopped. Otherwise the client only fails to spawn
+        // the executable after that.
+        const problem = findExecutableProblem(serverExecutable);
+        if (problem) {
+            const message = `smithy.server.executable is set to ${serverExecutable}, but it ${problem}.`;
+            vscode.window.showErrorMessage(message);
+            throw new ShownError(message);
+        }
+
         if (process.platform === 'win32' && /\.(bat|cmd)$/i.test(serverExecutable)) {
             // cmd.exe expands %~dp0 to the wrong directory for a quoted batch file that it finds on PATH,
             // so run the full path.
@@ -328,6 +336,56 @@ async function getServer(
     }
 
     return { server: { command: launchScript, args: ['0'] }, version };
+}
+
+// Why `executable`, a path or a name on PATH, can't be found as a file, or undefined if it can. On
+// Windows, it may also omit .com or .exe. Doesn't check that it can be run, so the client still
+// reports executables it can't spawn.
+function findExecutableProblem(executable: string): string | undefined {
+    // The client runs the server in the first workspace folder.
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const cwd = folder?.uri.scheme === 'file' ? folder.uri.fsPath : process.cwd();
+
+    const win32 = process.platform === 'win32';
+    // Windows also looks for a name in the current directory, and strips quotes from PATH entries.
+    const dirs =
+        basename(executable) === executable
+            ? [
+                  ...(win32 ? [''] : []),
+                  ...(process.env.PATH ?? '')
+                      .split(delimiter)
+                      .map((dir) => (win32 ? dir.replace(/^["']|["']$/g, '') : dir)),
+              ]
+            : [''];
+    // Like spawn on Windows, which ignores PATHEXT: it runs a name as given only if it has an
+    // extension, and otherwise tries .com and .exe.
+    const hasExtension = basename(executable).slice(0, -1).includes('.');
+    const extensions = win32 ? [...(hasExtension ? [''] : []), '.com', '.exe'] : [''];
+
+    if (dirs.some((dir) => extensions.some((extension) => isFile(resolve(cwd, dir, executable + extension))))) {
+        return undefined;
+    }
+    if (basename(executable) === executable) {
+        return "isn't on PATH";
+    }
+    return isDirectory(resolve(cwd, executable)) ? 'is a directory' : "doesn't exist";
+}
+
+function isFile(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        // For example, it doesn't exist, or a PATH directory can't be read.
+        return false;
+    }
+}
+
+function isDirectory(path: string): boolean {
+    try {
+        return statSync(path).isDirectory();
+    } catch {
+        return false;
+    }
 }
 
 async function promptUnsupportedVersion(version: string): Promise<void> {
