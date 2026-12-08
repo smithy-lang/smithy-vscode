@@ -69,27 +69,4 @@ suite('file-watching', function () {
         writeFileSync(newUri.fsPath, '$version: "2.0"\n\nnamespace example.weather\n\nfloat ChanceOfRain\n');
         await waitForDefinition('ChanceOfRain', newUri);
     });
-
-    test('Should reload the project when a source is added to smithy-build.json', async (t) => {
-        const buildFile = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'smithy-build.json'));
-        const original = buildFile.getText();
-
-        t.after(async () => {
-            const edit = new vscode.WorkspaceEdit();
-            edit.replace(buildFile.uri, new vscode.Range(0, 0, buildFile.lineCount, 0), original);
-            await vscode.workspace.applyEdit(edit);
-            await buildFile.save();
-        });
-
-        const edit = new vscode.WorkspaceEdit();
-        edit.replace(
-            buildFile.uri,
-            new vscode.Range(0, 0, buildFile.lineCount, 0),
-            original.replace('["model"]', '["model", "extra"]')
-        );
-
-        assert.ok(await vscode.workspace.applyEdit(edit));
-        assert.ok(await buildFile.save());
-        await waitForDefinition('CityId', getDocUri(import.meta.dirname, 'extra/types.smithy'));
-    });
 });

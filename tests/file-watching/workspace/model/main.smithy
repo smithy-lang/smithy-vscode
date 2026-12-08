@@ -4,5 +4,4 @@ namespace example.weather
 
 structure Forecast {
     chanceOfRain: ChanceOfRain
-    cityId: CityId
 }

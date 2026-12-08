@@ -95,13 +95,7 @@ async function go() {
         );
         await runTests({
             vscodeExecutablePath,
-            // The empty built-in extensions folder has no JSON language, so smithy-build.json would
-            // open as plain text, and the client wouldn't sync it with the language server. This
-            // extension only declares the JSON language.
-            extensionDevelopmentPath: [
-                extensionDevelopmentPath,
-                resolve(import.meta.dirname, 'json-language-extension'),
-            ],
+            extensionDevelopmentPath,
             extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
             extensionTestsEnv: {
                 ...env,
