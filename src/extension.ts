@@ -19,6 +19,9 @@ let client: lsp.LanguageClient;
 // The command and args of the running language server, which include its version and Java path.
 let serverCommand: string | undefined;
 
+// The version of the running language server, if the extension downloaded it.
+let serverVersion: string | undefined;
+
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
 
@@ -54,8 +57,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // Start the client. This will also launch the server. Activation completes once the server has
     // initialized, so awaiting activation means the server is ready.
     await queueServerUpdate(async () => {
-        const { server } = await getServer(context);
-        await startClient(server);
+        const { server, version } = await getServer(context, config.getServerVersion());
+        await startClient(server, version);
     });
 }
 
@@ -66,13 +69,15 @@ function queueServerUpdate(update: () => Promise<void>): Promise<void> {
     return result;
 }
 
-// Stops the running language server, if any, and starts `server`.
-async function startClient(server: lsp.Executable): Promise<void> {
+// Stops the running language server, if any, and starts `server`, which runs `version` if the
+// extension downloaded it.
+async function startClient(server: lsp.Executable, version: string | undefined): Promise<void> {
     if (client) {
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
     }
     serverCommand = undefined;
+    serverVersion = undefined;
 
     client = new lsp.LanguageClient('smithy', 'Smithy', server, {
         outputChannel: logger,
@@ -94,11 +99,12 @@ async function startClient(server: lsp.Executable): Promise<void> {
 
     await client.start();
     serverCommand = JSON.stringify([server.command, server.args]);
+    serverVersion = version;
 }
 
-// Restarts the language server if smithy.server.version and smithy.server.javaHome resolve to a
-// command other than the running one. If a start or restart is running, restarts once it finishes,
-// with the latest settings.
+// Restarts the language server if the settings resolve to a command other than the running one.
+// Unless smithy.server.version changed, keeps the running server's version, so latest.release isn't
+// resolved again. If a start or restart is running, restarts once it finishes, with the latest settings.
 function restartServer(context: vscode.ExtensionContext, changed: string[]): void {
     queueServerUpdate(async () => {
         const version = config.getServerVersion();
@@ -112,7 +118,10 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
         let resolvedVersion: string | undefined;
         try {
             // Download before stopping the running server, which keeps running if this fails.
-            ({ server, version: resolvedVersion } = await getServer(context));
+            const languageServerVersion = changed.includes('smithy.server.version')
+                ? version
+                : serverVersion ?? version;
+            ({ server, version: resolvedVersion } = await getServer(context, languageServerVersion));
         } catch (err) {
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
@@ -134,7 +143,9 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         logger.info(`Restarting smithy-language-server with ${resolvedVersion}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server).catch((err) => logger.error(`smithy-language-server failed to start: ${err}`));
+        await startClient(server, resolvedVersion).catch((err) =>
+            logger.error(`smithy-language-server failed to start: ${err}`)
+        );
     });
 }
 
@@ -252,9 +263,12 @@ async function setServerVersion(version: string | undefined): Promise<void> {
         .update('server.version', version, vscode.ConfigurationTarget.Global);
 }
 
-// Returns the command that runs the language server, and the version it runs if the extension
-// downloaded it.
-async function getServer(context: vscode.ExtensionContext): Promise<{ server: lsp.Executable; version?: string }> {
+// Returns the command that runs the language server `languageServerVersion` (an exact version, or
+// latest.release), and the version it runs if the extension downloaded it.
+async function getServer(
+    context: vscode.ExtensionContext,
+    languageServerVersion: string
+): Promise<{ server: lsp.Executable; version?: string }> {
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
@@ -279,8 +293,6 @@ async function getServer(context: vscode.ExtensionContext): Promise<{ server: ls
             },
         };
     }
-
-    const languageServerVersion = config.getServerVersion();
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
         promptUnsupportedVersion(languageServerVersion);
