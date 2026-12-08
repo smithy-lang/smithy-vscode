@@ -44,8 +44,9 @@ suite('file-watching', function () {
         t.after(() => rmSync(newUri.fsPath, { force: true }));
 
         // VS Code's workspace watcher, which reports the events the client watches for, starts some
-        // time after the window opens. Events before then are lost, so wait until it reports a probe file.
-        const probeUri = getDocUri(import.meta.dirname, 'watcher-probe.txt');
+        // time after the window opens, and can cover subdirectories later than the folder root. Events
+        // before then are lost, so wait until it reports a probe file in the source directory.
+        const probeUri = getDocUri(import.meta.dirname, 'model/watcher-probe.txt');
         const watcher = vscode.workspace.createFileSystemWatcher('**/watcher-probe.txt', false, false, true);
 
         let watching = false;
