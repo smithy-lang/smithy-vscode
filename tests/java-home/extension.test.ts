@@ -28,6 +28,9 @@ suite('java-home', function () {
     const setJavaHome = (value: string | undefined) =>
         vscode.workspace.getConfiguration('smithy').update('server.javaHome', value, vscode.ConfigurationTarget.Global);
 
+    const setVersion = (value: string) =>
+        vscode.workspace.getConfiguration('smithy').update('server.version', value, vscode.ConfigurationTarget.Global);
+
     // Waits until the server has stopped once more and the new server has started.
     const waitForRestart = async (since: number) => {
         await waitFor('a language server restart', () => stops.length > since && published, RESTART_TIMEOUT_MS);
@@ -96,5 +99,30 @@ suite('java-home', function () {
         const since = stops.length;
         await setJavaHome(javaHome);
         await waitForRestart(since);
+    });
+
+    test('Should restart the server without resolving latest.release again', async (t) => {
+        const fetch = globalThis.fetch;
+        const releaseRequests: string[] = [];
+        // Restored automatically when the test finishes.
+        t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : input.toString();
+            if (url.startsWith('https://github.com/smithy-lang/smithy-language-server/releases/')) {
+                releaseRequests.push(url);
+                throw new TypeError('fetch failed');
+            }
+            return fetch(input, init);
+        });
+        const since = stops.length;
+        // latest.release can't be resolved, so it falls back to the installed version, which is running.
+        await setVersion('latest.release');
+        await waitFor('latest.release to be resolved', () => releaseRequests.length > 0, RESTART_TIMEOUT_MS);
+        await setTimeout(500);
+        assert.equal(stops.length, since);
+
+        releaseRequests.length = 0;
+        await setJavaHome(undefined);
+        await waitForRestart(since);
+        assert.deepStrictEqual(releaseRequests, []);
     });
 });
