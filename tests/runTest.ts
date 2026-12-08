@@ -1,6 +1,6 @@
 import { spawnSync } from 'child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
-import { delimiter, dirname, resolve } from 'path';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
+import { delimiter, resolve } from 'path';
 import { pathToFileURL } from 'url';
 
 import { runTests, downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath } from '@vscode/test-electron';
@@ -34,19 +34,6 @@ const isolatedSuites = [
     ...suites.filter((suite) => existsSync(resolve(import.meta.dirname, suite, 'settings.ts'))),
 ];
 
-// Returns the resources/app folder of the VS Code at `executablePath`. Recent Windows builds put it
-// in a folder named after the first 10 characters of the commit.
-function appPath(executablePath: string): string {
-    const dir = dirname(executablePath);
-    if (process.platform === 'darwin') {
-        return resolve(dir, '..', 'Resources', 'app');
-    }
-    const commitDir = readdirSync(dir).find(
-        (name) => /^[0-9a-f]{10}$/.test(name) && existsSync(resolve(dir, name, 'resources', 'app'))
-    );
-    return resolve(dir, ...(commitDir ? [commitDir] : []), 'resources', 'app');
-}
-
 async function go() {
     const extensionDevelopmentPath = resolve(import.meta.dirname, '..');
     // VS Code version to test against, such as `1.114.0`. Defaults to the latest Stable release.
@@ -58,25 +45,18 @@ async function go() {
     const supportsHiddenWindow = version === 'stable' || major > 1 || minor >= 147;
 
     // VS Code prints its own log to stdout during extension tests. To keep the test output readable:
-    // - A built-in extensions folder with only the JSON language skips scanning built-ins such as
-    //   Copilot Chat, whose API proposal mismatch is otherwise logged in full for every suite.
+    // - An empty built-in extensions folder skips scanning built-ins such as Copilot Chat, whose API
+    //   proposal mismatch is otherwise logged in full for every suite.
     // - Disabling AI features in user settings stops the chat and agent host services from logging.
     const testDataPath = resolve(extensionDevelopmentPath, '.vscode-test');
-    const builtinExtensionsDir = resolve(testDataPath, 'builtin-extensions');
+    const builtinExtensionsDir = resolve(testDataPath, 'empty-builtin-extensions');
+    mkdirSync(builtinExtensionsDir, { recursive: true });
 
     const userDataDir = resolve(testDataPath, 'user-data');
     mkdirSync(resolve(userDataDir, 'User'), { recursive: true });
 
     // Resolve and download VS Code once, rather than have runTests log the lookup for every suite.
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
-
-    // The JSON language is needed for smithy-build.json to open as JSON. Otherwise it opens as plain
-    // text, and the client doesn't sync it with the language server. Copied anew each time, since
-    // VSCODE_TEST_VERSION can select a different VS Code.
-    rmSync(builtinExtensionsDir, { recursive: true, force: true });
-    cpSync(resolve(appPath(vscodeExecutablePath), 'extensions', 'json'), resolve(builtinExtensionsDir, 'json'), {
-        recursive: true,
-    });
     const sharedSuites = suites.filter((suite) => !isolatedSuites.includes(suite));
     const sharedWorkspace = resolve(testDataPath, 'suites.code-workspace');
     writeFileSync(
@@ -115,7 +95,13 @@ async function go() {
         );
         await runTests({
             vscodeExecutablePath,
-            extensionDevelopmentPath,
+            // The empty built-in extensions folder has no JSON language, so smithy-build.json would
+            // open as plain text, and the client wouldn't sync it with the language server. This
+            // extension only declares the JSON language.
+            extensionDevelopmentPath: [
+                extensionDevelopmentPath,
+                resolve(import.meta.dirname, 'json-language-extension'),
+            ],
             extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
             extensionTestsEnv: {
                 ...env,
