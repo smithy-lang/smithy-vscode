@@ -65,6 +65,7 @@ async function go() {
             folders: sharedSuites.map((suite) => ({ path: resolve(import.meta.dirname, suite, 'workspace') })),
         })
     );
+
     const runs = [
         ...suites
             .filter((suite) => isolatedSuites.includes(suite))
@@ -81,11 +82,13 @@ async function go() {
         // server they downloaded.
         let settings = {};
         let env = {};
+
         if (run.settingsPath && existsSync(run.settingsPath)) {
             const { default: getSettings, env: getEnv } = await import(pathToFileURL(run.settingsPath).href);
             settings = await getSettings({ testDataPath, userDataDir });
             env = getEnv?.({ testDataPath }) ?? {};
         }
+
         writeFileSync(
             resolve(userDataDir, 'User', 'settings.json'),
             JSON.stringify({
@@ -93,9 +96,16 @@ async function go() {
                 ...settings,
             })
         );
+
         await runTests({
             vscodeExecutablePath,
-            extensionDevelopmentPath,
+            // The empty built-in extensions folder has no JSON language, so smithy-build.json would
+            // open as plain text, and the client wouldn't sync it with the language server. This
+            // extension only declares the JSON language.
+            extensionDevelopmentPath: [
+                extensionDevelopmentPath,
+                resolve(import.meta.dirname, 'json-language-extension'),
+            ],
             extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
             extensionTestsEnv: {
                 ...env,
@@ -130,6 +140,7 @@ async function go() {
         process.platform === 'win32'
             ? spawnSync([cli, ...installArgs].map((arg) => `"${arg}"`).join(' '), { encoding: 'utf-8', shell: true })
             : spawnSync(cli, installArgs, { encoding: 'utf-8' });
+
     assert.equal(result.status, 0);
     assert.match(result.stdout, /Extension 'smithy-vscode.vsix' was successfully installed./);
 }

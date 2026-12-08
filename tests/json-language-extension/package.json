@@ -1,0 +1,19 @@
+{
+    "name": "json-language",
+    "publisher": "smithy-vscode-tests",
+    "version": "0.0.0",
+    "private": true,
+    "engines": {
+        "vscode": "*"
+    },
+    "contributes": {
+        "languages": [
+            {
+                "id": "json",
+                "extensions": [
+                    ".json"
+                ]
+            }
+        ]
+    }
+}
