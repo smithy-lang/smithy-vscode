@@ -5,9 +5,11 @@ import * as assert from 'assert';
 // Runs the language server by name from a directory on PATH, outside the extension's install directory.
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {
     copyLanguageServer(userDataDir, installDir(testDataPath));
+    // DIAG: which launch scripts the release zip has, to check #276 on Windows.
+    console.error(`DIAG bin: ${readdirSync(resolve(installDir(testDataPath), 'bin')).join(', ')}`);
     return {
-        'smithy.server.executable':
-            process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server',
+        // DIAG: the name without an extension on every platform, to reproduce #276 on Windows.
+        'smithy.server.executable': 'smithy-language-server',
         // Both are ignored because smithy.server.executable is set. On their own, each makes activation reject.
         'smithy.server.version': '0.1',
         'smithy.server.javaHome': resolve(testDataPath, 'server-executable-java-home-missing'),
