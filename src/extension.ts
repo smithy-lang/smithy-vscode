@@ -366,7 +366,10 @@ function findExecutableProblem(executable: string): string | undefined {
         return undefined;
     }
     if (basename(executable) === executable) {
-        return "isn't on PATH";
+        const found = dirs.some((dir) =>
+            extensions.some((extension) => isFile(resolve(cwd, dir, executable + extension)))
+        );
+        return found ? "isn't executable" : "isn't on PATH";
     }
     if (isDirectory(resolve(cwd, executable))) {
         return 'is a directory';
@@ -381,6 +384,14 @@ function isExecutable(path: string): boolean {
         if (process.platform !== 'win32') {
             accessSync(path, constants.X_OK);
         }
+    } catch {
+        return false;
+    }
+    return isFile(path);
+}
+
+function isFile(path: string): boolean {
+    try {
         return statSync(path).isFile();
     } catch {
         // For example, it doesn't exist, or a PATH directory can't be read.
