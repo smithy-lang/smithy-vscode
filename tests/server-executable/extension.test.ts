@@ -117,6 +117,20 @@ suite('server-executable', function () {
     });
 
     test(
+        'Should keep the server running when changed to a file without execute permission',
+        { skip: process.platform === 'win32' && 'Windows has no execute permission' },
+        async (t) => {
+            const file = join(bin, 'not-executable');
+            writeFileSync(file, '#!/bin/sh\n', { mode: 0o644 });
+            await assertRejected(
+                t,
+                file,
+                /smithy\.server\.executable is set to .*not-executable, but it isn't executable\./
+            );
+        }
+    );
+
+    test(
         'Should keep the server running when changed to a name without .com or .exe on Windows',
         { skip: process.platform !== 'win32' && 'spawn runs names without an extension on this platform' },
         async (t) => {

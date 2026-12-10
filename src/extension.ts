@@ -1,5 +1,5 @@
 import { DOMParser } from '@xmldom/xmldom';
-import { existsSync, statSync } from 'fs';
+import { accessSync, constants, existsSync, statSync } from 'fs';
 import { basename, delimiter, join, resolve } from 'path';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
@@ -338,9 +338,9 @@ async function getServer(
     return { server: { command: launchScript, args: ['0'] }, version };
 }
 
-// Why `executable`, a path or a name on PATH, can't be found as a file, or undefined if it can. On
-// Windows, it may also omit .com or .exe. Doesn't check that it can be run, so the client still
-// reports executables it can't spawn.
+// Why `executable`, a path or a name on PATH, can't be found as an executable file, or undefined if it
+// can. On Windows, it may also omit .com or .exe. Only checks execute permission, so the client still
+// reports other reasons it can't spawn the executable.
 function findExecutableProblem(executable: string): string | undefined {
     // The client runs the server in the first workspace folder.
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -362,17 +362,25 @@ function findExecutableProblem(executable: string): string | undefined {
     const hasExtension = basename(executable).slice(0, -1).includes('.');
     const extensions = win32 ? [...(hasExtension ? [''] : []), '.com', '.exe'] : [''];
 
-    if (dirs.some((dir) => extensions.some((extension) => isFile(resolve(cwd, dir, executable + extension))))) {
+    if (dirs.some((dir) => extensions.some((extension) => isExecutable(resolve(cwd, dir, executable + extension))))) {
         return undefined;
     }
     if (basename(executable) === executable) {
         return "isn't on PATH";
     }
-    return isDirectory(resolve(cwd, executable)) ? 'is a directory' : "doesn't exist";
+    if (isDirectory(resolve(cwd, executable))) {
+        return 'is a directory';
+    }
+    return existsSync(resolve(cwd, executable)) ? "isn't executable" : "doesn't exist";
 }
 
-function isFile(path: string): boolean {
+// Whether `path` is a file that the user can run. Like spawn, which skips files without execute
+// permission when it searches PATH. Windows has no execute permission.
+function isExecutable(path: string): boolean {
     try {
+        if (process.platform !== 'win32') {
+            accessSync(path, constants.X_OK);
+        }
         return statSync(path).isFile();
     } catch {
         // For example, it doesn't exist, or a PATH directory can't be read.
