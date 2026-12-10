@@ -21,4 +21,24 @@ suite('diagnostics-minimum-severity-note', function () {
         const eventIds = diagnostics.map((diagnostic) => diagnostic.message.split(':')[0]).sort();
         assert.deepEqual(eventIds, ['DangerEvent', 'NoteEvent', 'RangeTrait', 'WarningEvent']);
     });
+
+    test('Should restart the server when changed', async () => {
+        const smithyMainUri = getDocUri(import.meta.dirname, 'main.smithy');
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.diagnostics.minimumSeverity', 'WARNING', vscode.ConfigurationTarget.Global);
+
+        // Shorter than the default timeout, since the language server is already installed.
+        await waitFor(
+            'diagnostics without NOTE events',
+            () => {
+                const eventIds = vscode.languages
+                    .getDiagnostics(smithyMainUri)
+                    .map((diagnostic) => diagnostic.message.split(':')[0])
+                    .sort();
+                return eventIds.join() === 'DangerEvent,RangeTrait,WarningEvent';
+            },
+            30_000
+        );
+    });
 });
