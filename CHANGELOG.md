@@ -3,6 +3,7 @@
 ## next
 
 - Changed the extension to restart smithy-language-server when `smithy.server.javaHome` changes, instead of requiring a window reload. The server restarts with the version it's running, without checking for a newer release, and keeps running if the new path has no `bin/java` [#268](https://github.com/smithy-lang/smithy-vscode/pull/268), [#274](https://github.com/smithy-lang/smithy-vscode/pull/274)
+- Changed the extension to restart smithy-language-server when `smithy.server.executable` changes, instead of requiring a window reload. The running server keeps running if the new executable doesn't exist or isn't executable [#275](https://github.com/smithy-lang/smithy-vscode/pull/275)
 
 ## 0.11.2 (2026-12-04)
 

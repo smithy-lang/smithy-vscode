@@ -14,33 +14,39 @@ export default function settings({ testDataPath, userDataDir }: { testDataPath: 
     };
 }
 
-export function env({ testDataPath }: { testDataPath: string }) {
+// Puts the copy's bin directory on PATH, and passes it and the copy's version to the tests.
+export function env({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {
+    const bin = resolve(installDir(testDataPath), 'bin');
     // On Windows, the variable is usually named Path.
     const name = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
-    return { [name]: [resolve(installDir(testDataPath), 'bin'), process.env[name]].join(delimiter) };
+    return {
+        [name]: [bin, process.env[name]].join(delimiter),
+        SERVER_EXECUTABLE_BIN: bin,
+        SERVER_EXECUTABLE_VERSION: newestInstalledVersion(userDataDir),
+    };
 }
 
 function installDir(testDataPath: string): string {
     return resolve(testDataPath, 'server-executable');
 }
 
-// Copies the language server that the activation suite installed to `installDir`.
+// Copies the newest language server installed, by the activation suite, to `installDir`.
 function copyLanguageServer(userDataDir: string, installDir: string): string {
-    const installRoot = resolve(
-        userDataDir,
-        'User',
-        'globalStorage',
-        'smithy.smithy-vscode-extension',
-        'language-server'
-    );
-    const versions = readdirSync(installRoot).filter((name) => /^\d+\.\d+\.\d+$/.test(name));
-    assert.ok(versions.length > 0, `No language server installed in ${installRoot}`);
-    const newest = versions.sort(new Intl.Collator(undefined, { numeric: true }).compare).at(-1)!;
     rmSync(installDir, { recursive: true, force: true });
-    cpSync(resolve(installRoot, newest), installDir, {
+    cpSync(resolve(installRoot(userDataDir), newestInstalledVersion(userDataDir)), installDir, {
         recursive: true,
         // Skip the extension's markers for running servers.
         filter: (source) => !basename(source).startsWith('.in-use-'),
     });
     return installDir;
+}
+
+function newestInstalledVersion(userDataDir: string): string {
+    const versions = readdirSync(installRoot(userDataDir)).filter((name) => /^\d+\.\d+\.\d+$/.test(name));
+    assert.ok(versions.length > 0, `No language server installed in ${installRoot(userDataDir)}`);
+    return versions.sort(new Intl.Collator(undefined, { numeric: true }).compare).at(-1)!;
+}
+
+function installRoot(userDataDir: string): string {
+    return resolve(userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension', 'language-server');
 }
