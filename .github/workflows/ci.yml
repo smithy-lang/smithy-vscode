@@ -60,7 +60,8 @@ jobs:
   # - The extension downloads the latest language server release into
   #   language-server/<version> in its global storage. Its version also keys the Maven cache,
   #   because a release can bundle a Maven resolver that records cached artifacts differently.
-  #   The server-version suite also downloads the release before it, which its settings.ts pins.
+  #   The server-version suite also downloads the release before it, which its settings.ts pins
+  #   to LSP_PREVIOUS_VERSION.
   # Resolving them once here, instead of in each test-extension job, makes fewer requests and
   # gives every job the same versions.
   versions:
@@ -70,19 +71,25 @@ jobs:
     outputs:
       vscode-stable: ${{ steps.versions.outputs.vscode-stable }}
       lsp: ${{ steps.versions.outputs.lsp }}
+      lsp-previous: ${{ steps.versions.outputs.lsp-previous }}
     steps:
       - name: Resolve versions
         id: versions
         run: |
           vscode=$(curl -fsSL --retry 3 --retry-all-errors https://update.code.visualstudio.com/api/releases/stable | jq -r '.[0]')
           lsp=$(curl -fsSL --retry 3 --retry-all-errors https://github.com/smithy-lang/smithy-language-server/releases/latest/download/VERSION)
-          if [ -z "$vscode" ] || [ "$vscode" = "null" ] || [ -z "$lsp" ]; then
-            echo "::error::Could not resolve versions: VS Code '$vscode', language server '$lsp'"
+          # Each feed entry's id ends with the release tag, e.g. tag:github.com,2008:Repository/318516123/0.10.0.
+          lsp_previous=$(curl -fsSL --retry 3 --retry-all-errors https://github.com/smithy-lang/smithy-language-server/releases.atom \
+            | yq -p xml '.feed.entry[].id | sub(".*/", "") | select(test("^[0-9]+\.[0-9]+\.[0-9]+$"))' \
+            | sort -rV | sed -n 2p)
+          if [ -z "$vscode" ] || [ "$vscode" = "null" ] || [ -z "$lsp" ] || [ -z "$lsp_previous" ]; then
+            echo "::error::Could not resolve versions: VS Code '$vscode', language server '$lsp', previous language server '$lsp_previous'"
             exit 1
           fi
           {
             echo "vscode-stable=$vscode"
             echo "lsp=$lsp"
+            echo "lsp-previous=$lsp_previous"
           } >> "$GITHUB_OUTPUT"
 
   test-extension:
@@ -95,6 +102,7 @@ jobs:
       # VS Code install restored by "Cache VS Code download".
       VSCODE_TEST_VERSION: ${{ matrix.vscode-version == 'stable' && needs.versions.outputs.vscode-stable || matrix.vscode-version }}
       LSP_VERSION: ${{ needs.versions.outputs.lsp }}
+      LSP_PREVIOUS_VERSION: ${{ needs.versions.outputs.lsp-previous }}
       # Where the language server resolves the fixtures' Maven dependencies, so "Cache Maven
       # dependencies" caches the same path on every OS.
       SMITHY_MAVEN_CACHE: ${{ github.workspace }}/.vscode-test/maven-repository
