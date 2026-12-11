@@ -1,6 +1,6 @@
 import { suite, test } from 'node:test';
 import * as assert from 'assert';
-import { getDocUri, waitFor, waitForServerStartup, vscode } from '../helper.ts';
+import { getDocUri, RESTART_TIMEOUT_MS, waitFor, waitForServerStartup, vscode } from '../helper.ts';
 
 suite('diagnostics-minimum-severity-note', function () {
     test('Should show validation events of every severity', async () => {
@@ -28,7 +28,6 @@ suite('diagnostics-minimum-severity-note', function () {
             .getConfiguration('smithy')
             .update('server.diagnostics.minimumSeverity', 'WARNING', vscode.ConfigurationTarget.Global);
 
-        // Shorter than the default timeout, since the language server is already installed.
         await waitFor(
             'diagnostics without NOTE events',
             () => {
@@ -38,7 +37,7 @@ suite('diagnostics-minimum-severity-note', function () {
                     .sort();
                 return eventIds.join() === 'DangerEvent,RangeTrait,WarningEvent';
             },
-            30_000
+            RESTART_TIMEOUT_MS
         );
     });
 });

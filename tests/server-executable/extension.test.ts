@@ -3,10 +3,14 @@ import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
 import { existsSync, writeFileSync } from 'fs';
 import { join, relative } from 'path';
-import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
-
-// A restart takes a few seconds, since the language server is already installed.
-const RESTART_TIMEOUT_MS = 30_000;
+import {
+    getDocUri,
+    RESTART_TIMEOUT_MS,
+    trackServerRestarts,
+    waitFor,
+    waitForPublishedDiagnostics,
+    vscode,
+} from '../helper.ts';
 
 // Each test after the first changes a setting from the value the previous test left.
 suite('server-executable', function () {
@@ -18,35 +22,22 @@ suite('server-executable', function () {
     let bin: string;
     let installedVersion: string;
 
-    // Times at which the language server stopped. The client clears its diagnostics when the server
-    // stops, and the new server publishes them again once it starts.
-    const stops: number[] = [];
-    // Whether the listener last saw diagnostics for main.smithy. VS Code delays diagnostics change
-    // events by up to 50 ms and merges them, so tests wait on this, not on getDiagnostics().
-    let published = true;
-    let listener: { dispose(): void } | undefined;
+    let restarts: ReturnType<typeof trackServerRestarts>;
 
-    const isPublished = () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString());
     const update = (setting: string, value: string | undefined) =>
         vscode.workspace.getConfiguration('smithy').update(setting, value, vscode.ConfigurationTarget.Global);
-
-    // Waits until the server has stopped once more and the new server has started.
-    const waitForRestart = async (since: number) => {
-        await waitFor('a language server restart', () => stops.length > since && published, RESTART_TIMEOUT_MS);
-        assert.equal(stops.length, since + 1);
-    };
 
     // Checks that the server doesn't stop within a few seconds.
     const assertKeepsRunning = async (since: number) => {
         await setTimeout(3000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     };
 
     // Sets smithy.server.executable to `value`, and checks that the extension shows `message` and
     // keeps the server running.
     const assertRejected = async (t: TestContext, value: string, message: RegExp) => {
-        const since = stops.length;
+        const since = restarts.stops;
         // Restored automatically when the test finishes.
         const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
 
@@ -56,8 +47,8 @@ suite('server-executable', function () {
 
         // Let a stop that happened before the message reach the listener.
         await setTimeout(500);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     };
 
     before(async () => {
@@ -72,15 +63,10 @@ suite('server-executable', function () {
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
         await waitForPublishedDiagnostics(mainUri);
 
-        listener = vscode.languages.onDidChangeDiagnostics(() => {
-            if (published && !isPublished()) {
-                stops.push(Date.now());
-            }
-            published = isPublished();
-        });
+        restarts = trackServerRestarts(mainUri);
     });
 
-    after(() => listener?.dispose());
+    after(() => restarts?.dispose());
 
     test('Should run smithy.server.executable by name from PATH, ignoring smithy.server.version and smithy.server.javaHome', async () => {
         assert.match(executable, /^smithy-language-server(\.bat)?$/);
@@ -91,7 +77,7 @@ suite('server-executable', function () {
     });
 
     test('Should keep the server running when smithy.server.version changes', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         // An installed version, so the later removal of smithy.server.executable doesn't resolve
         // latest.release over the network.
         await update('server.version', installedVersion);
@@ -99,7 +85,7 @@ suite('server-executable', function () {
     });
 
     test('Should keep the server running when smithy.server.javaHome changes', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await update('server.javaHome', undefined);
         await assertKeepsRunning(since);
     });
@@ -162,27 +148,27 @@ suite('server-executable', function () {
     );
 
     test('Should keep the server running when changed back to its executable after a failed change', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await update('server.executable', executable);
         await assertKeepsRunning(since);
     });
 
     test('Should restart the server with the downloaded language server when removed', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await update('server.executable', undefined);
-        await waitForRestart(since);
+        await restarts.waitForRestarts(since, 1);
     });
 
     test('Should restart the server when set to an absolute path', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await update('server.executable', join(bin, executable));
-        await waitForRestart(since);
+        await restarts.waitForRestarts(since, 1);
     });
 
     test('Should restart the server when set to a path relative to the workspace folder', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         const workspaceFolder = vscode.workspace.workspaceFolders![0].uri.fsPath;
         await update('server.executable', relative(workspaceFolder, join(bin, executable)));
-        await waitForRestart(since);
+        await restarts.waitForRestarts(since, 1);
     });
 });
