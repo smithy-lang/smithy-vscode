@@ -92,6 +92,40 @@ suite('selector', function () {
         assert.deepEqual(await runSelector(t, { uri, fileName: uri.fsPath }), []);
     });
 
+    test('Decorates the names of the selected shapes', async (t) => {
+        await waitForServerStartup();
+
+        const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
+        const setDecorations = t.mock.fn();
+
+        t.mock.getter(vscode.window, 'activeTextEditor', () => ({ document: doc, setDecorations }));
+        t.mock.method(vscode.window, 'showInputBox', async () => 'operation');
+        await vscode.commands.executeCommand('smithy.runSelector');
+
+        assert.equal(setDecorations.mock.callCount(), 1);
+        const ranges: Range[] = setDecorations.mock.calls[0].arguments[1];
+        assert.deepEqual(
+            ranges.map((range) => doc.getText(range)).sort(),
+            Array.from(doc.getText().matchAll(/^operation (\w+)/gm), (match) => match[1]).sort()
+        );
+    });
+
+    test('Shows an error for an invalid selector', async (t) => {
+        await waitForServerStartup();
+
+        const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
+        const setDecorations = t.mock.fn();
+        const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+
+        t.mock.getter(vscode.window, 'activeTextEditor', () => ({ document: doc, setDecorations }));
+        t.mock.method(vscode.window, 'showInputBox', async () => 'operation[');
+        await vscode.commands.executeCommand('smithy.runSelector');
+
+        assert.equal(setDecorations.mock.callCount(), 0);
+        assert.equal(showErrorMessage.mock.callCount(), 1);
+        assert.match(String(showErrorMessage.mock.calls[0].arguments[0]), /^Invalid selector: /);
+    });
+
     test('Clear removes the decorations that Run added', async (t) => {
         await waitForServerStartup();
 
@@ -155,6 +189,21 @@ suite('selector', function () {
         await vscode.commands.executeCommand('smithy.runSelector');
 
         assert.equal(showInputBox.mock.calls[1].arguments[0]?.value, 'resource');
+    });
+
+    test('Prefills the input with an invalid expression, so it can be fixed', async (t) => {
+        await waitForServerStartup();
+
+        const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
+        await vscode.window.showTextDocument(doc);
+        const inputs = ['operation[', 'operation'];
+        const showInputBox = t.mock.method(vscode.window, 'showInputBox', async () => inputs.shift());
+        t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+
+        await vscode.commands.executeCommand('smithy.runSelector');
+        await vscode.commands.executeCommand('smithy.runSelector');
+
+        assert.equal(showInputBox.mock.calls[1].arguments[0]?.value, 'operation[');
     });
 
     for (const [name, input] of [
