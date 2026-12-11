@@ -19,6 +19,9 @@ let client: lsp.LanguageClient;
 // The command and args of the running language server, which include its version and Java path.
 let serverCommand: string | undefined;
 
+// The initialization options of the running language server.
+let serverInitializationOptions: string | undefined;
+
 // The version of the running language server, if the extension downloaded it.
 let serverVersion: string | undefined;
 
@@ -45,9 +48,12 @@ export async function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('smithy.runSelector', selectorHandler.run, selectorHandler),
         vscode.commands.registerCommand('smithy.clearSelector', selectorHandler.clear, selectorHandler),
         vscode.workspace.onDidChangeConfiguration((e) => {
-            const changed = ['smithy.server.version', 'smithy.server.javaHome', 'smithy.server.executable'].filter(
-                (setting) => e.affectsConfiguration(setting)
-            );
+            const changed = [
+                'smithy.server.version',
+                'smithy.server.javaHome',
+                'smithy.server.executable',
+                'smithy.server.diagnostics.minimumSeverity',
+            ].filter((setting) => e.affectsConfiguration(setting));
             if (changed.length > 0) {
                 restartServer(context, changed);
             }
@@ -77,8 +83,10 @@ async function startClient(server: lsp.Executable, version: string | undefined):
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
     }
     serverCommand = undefined;
+    serverInitializationOptions = undefined;
     serverVersion = undefined;
 
+    const initializationOptions = getInitializationOptions();
     client = new lsp.LanguageClient('smithy', 'Smithy', server, {
         outputChannel: logger,
         // Don't switch to output window when the server returns output.
@@ -91,18 +99,17 @@ async function startClient(server: lsp.Executable, version: string | undefined):
             { pattern: '**/{smithy-build,.smithy-project}.json' },
         ],
 
-        initializationOptions: {
-            'diagnostics.minimumSeverity': config.getServerDiagnosticsMinimumSeverity(),
-            onlyReloadOnSave: config.getServerOnlyReloadOnSave(),
-        },
+        initializationOptions,
     });
 
     await client.start();
     serverCommand = JSON.stringify([server.command, server.args]);
+    serverInitializationOptions = JSON.stringify(initializationOptions);
     serverVersion = version;
 }
 
-// Restarts the language server if the settings resolve to a command other than the running one.
+// Restarts the language server if the settings resolve to a command or initialization options other
+// than the running one's.
 // Unless smithy.server.version changed, keeps the running server's version, so latest.release isn't
 // resolved again. If a start or restart is running, restarts once it finishes, with the latest settings.
 function restartServer(context: vscode.ExtensionContext, changed: string[]): void {
@@ -134,7 +141,11 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         // getServer already logged the executable, if any.
         const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
-        if (JSON.stringify([server.command, server.args]) === serverCommand && client?.isRunning()) {
+        if (
+            JSON.stringify([server.command, server.args]) === serverCommand &&
+            JSON.stringify(getInitializationOptions()) === serverInitializationOptions &&
+            client?.isRunning()
+        ) {
             logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
             return;
         }
@@ -145,6 +156,14 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             logger.error(`smithy-language-server failed to start: ${err}`)
         );
     });
+}
+
+// The server reads these only when it starts.
+function getInitializationOptions() {
+    return {
+        'diagnostics.minimumSeverity': config.getServerDiagnosticsMinimumSeverity(),
+        onlyReloadOnSave: config.getServerOnlyReloadOnSave(),
+    };
 }
 
 // An error that the extension has already shown to the user.
