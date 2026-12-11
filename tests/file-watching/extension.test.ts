@@ -34,12 +34,6 @@ suite('file-watching', function () {
     });
 
     test('Should load a Smithy file created in a source directory', async (t) => {
-        if (process.platform === 'win32') {
-            // The server's watcher patterns never match on Windows.
-            t.skip('https://github.com/smithy-lang/smithy-language-server/issues/313');
-            return;
-        }
-
         const newUri = getDocUri(import.meta.dirname, 'model/new.smithy');
         t.after(() => rmSync(newUri.fsPath, { force: true }));
 

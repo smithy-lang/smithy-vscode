@@ -92,6 +92,23 @@ suite('language-features', function () {
         assert.equal(range.start.line, cityIdDefinition.line);
     });
 
+    test('Should go to the declaration of shapes', async () => {
+        const locations = await vscode.commands.executeCommand<(Location | LocationLink)[]>(
+            'vscode.executeDeclarationProvider',
+            mainUri,
+            cityIdTarget
+        );
+        assert.equal(locations.length, 1);
+
+        const location = locations[0];
+        const [uri, range] =
+            'uri' in location
+                ? [location.uri, location.range]
+                : [location.targetUri, location.targetSelectionRange ?? location.targetRange];
+        assert.equal(uri.toString(), mainUri.toString());
+        assert.equal(range.start.line, cityIdDefinition.line);
+    });
+
     test('Should open definitions in dependency jars', async () => {
         const locations = await vscode.commands.executeCommand<(Location | LocationLink)[]>(
             'vscode.executeDefinitionProvider',
@@ -171,9 +188,7 @@ suite('language-features', function () {
         const hints = await vscode.commands.executeCommand<InlayHint[]>(
             'vscode.executeInlayHintProvider',
             mainUri,
-            // The server returns no hints for a range that ends at the end of the document:
-            // https://github.com/smithy-lang/smithy-language-server/issues/276
-            new vscode.Range(positionOf(doc, 'operation GetCity'), cityIdDefinition)
+            new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length))
         );
 
         const labels = hints.map((hint) =>
