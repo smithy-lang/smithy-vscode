@@ -36,7 +36,15 @@ export default class SelectorHandler {
         await this.clear();
         this.expression = expression;
 
-        const response = await this.getClient().sendRequest(SelectorCommandRequest.type, { expression });
+        let response: lsp.Location[];
+        try {
+            response = await this.getClient().sendRequest(SelectorCommandRequest.type, { expression });
+        } catch (err) {
+            // smithy-language-server 0.11.0 and later reject an invalid expression. Earlier versions return no
+            // locations.
+            vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+            return;
+        }
 
         const ranges: vscode.Range[] = [];
         for (const location of response) {
