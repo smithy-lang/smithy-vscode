@@ -25,6 +25,11 @@ let serverInitializationOptions: string | undefined;
 // The version of the running language server, if the extension downloaded it.
 let serverVersion: string | undefined;
 
+// The smithy.server.executable that the running language server was started from, if any.
+let serverExecutable: string | undefined;
+
+let versionStatusBarItem: vscode.StatusBarItem;
+
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
 
@@ -63,8 +68,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // Start the client. This will also launch the server. Activation completes once the server has
     // initialized, so awaiting activation means the server is ready.
     await queueServerUpdate(async () => {
-        const { server, version } = await getServer(context, config.getServerVersion());
-        await startClient(server, version);
+        const { server, version, executable } = await getServer(context, config.getServerVersion());
+        await startClient(server, version, executable);
     });
 }
 
@@ -76,8 +81,12 @@ function queueServerUpdate(update: () => Promise<void>): Promise<void> {
 }
 
 // Stops the running language server, if any, and starts `server`, which runs `version` if the
-// extension downloaded it.
-async function startClient(server: lsp.Executable, version: string | undefined): Promise<void> {
+// extension downloaded it, or `executable` if it's smithy.server.executable.
+async function startClient(
+    server: lsp.Executable,
+    version: string | undefined,
+    executable: string | undefined
+): Promise<void> {
     if (client) {
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
@@ -85,6 +94,8 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     serverCommand = undefined;
     serverInitializationOptions = undefined;
     serverVersion = undefined;
+    serverExecutable = undefined;
+    updateVersionStatusBarItem();
 
     const initializationOptions = getInitializationOptions();
     client = new lsp.LanguageClient('smithy', 'Smithy', server, {
@@ -106,6 +117,8 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     serverCommand = JSON.stringify([server.command, server.args]);
     serverInitializationOptions = JSON.stringify(initializationOptions);
     serverVersion = version;
+    serverExecutable = executable;
+    updateVersionStatusBarItem();
 }
 
 // Restarts the language server if the settings resolve to a command or initialization options other
@@ -119,12 +132,13 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         let server: lsp.Executable;
         let resolvedVersion: string | undefined;
+        let executable: string | undefined;
         try {
             // Download before stopping the running server, which keeps running if this fails.
             const languageServerVersion = changed.includes('smithy.server.version')
                 ? version
                 : serverVersion ?? version;
-            ({ server, version: resolvedVersion } = await getServer(context, languageServerVersion));
+            ({ server, version: resolvedVersion, executable } = await getServer(context, languageServerVersion));
         } catch (err) {
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
@@ -152,7 +166,7 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server, resolvedVersion).catch((err) =>
+        await startClient(server, resolvedVersion, executable).catch((err) =>
             logger.error(`smithy-language-server failed to start: ${err}`)
         );
     });
@@ -198,19 +212,9 @@ async function promptVersionPolicy(context: vscode.ExtensionContext): Promise<vo
 function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
     const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     item.command = 'smithy.toggleVersionPolicy';
+    versionStatusBarItem = item;
 
-    const update = () => {
-        const version = config.getServerVersion();
-        if (version === LATEST_RELEASE) {
-            item.text = '$(check) Smithy LS (latest)';
-            item.tooltip = 'Smithy Language Server: using the latest release. Click to pin a version.';
-        } else {
-            item.text = '$(pin) Smithy LS v' + version;
-            item.tooltip = 'Smithy Language Server: pinned to v' + version + '. Click to switch to latest.';
-        }
-    };
-
-    update();
+    updateVersionStatusBarItem();
     item.show();
     context.subscriptions.push(item);
 
@@ -218,10 +222,35 @@ function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (e.affectsConfiguration('smithy.server.version')) {
-                update();
+                updateVersionStatusBarItem();
             }
         })
     );
+}
+
+// Shows the version that the running language server reports, or else the version that the
+// extension downloaded. Servers before 0.11.0 don't report their version.
+function updateVersionStatusBarItem(): void {
+    const item = versionStatusBarItem;
+    const runningVersion = client?.isRunning()
+        ? client.initializeResult?.serverInfo?.version ?? serverVersion
+        : undefined;
+    const versionSuffix = runningVersion ? ` v${runningVersion}` : '';
+
+    if (serverExecutable) {
+        item.text = `$(gear) Smithy LS${versionSuffix} (executable)`;
+        item.tooltip = `Smithy Language Server: running${versionSuffix} from smithy.server.executable (${serverExecutable}).`;
+        return;
+    }
+
+    const version = config.getServerVersion();
+    if (version === LATEST_RELEASE) {
+        item.text = `$(check) Smithy LS${versionSuffix} (latest)`;
+        item.tooltip = 'Smithy Language Server: using the latest release. Click to pin a version.';
+    } else {
+        item.text = '$(pin) Smithy LS v' + (runningVersion ?? version);
+        item.tooltip = 'Smithy Language Server: pinned to v' + version + '. Click to switch to latest.';
+    }
 }
 
 async function fetchAvailableVersions(): Promise<string[]> {
@@ -281,11 +310,12 @@ async function setServerVersion(version: string | undefined): Promise<void> {
 }
 
 // Returns the command that runs the language server `languageServerVersion` (an exact version, or
-// latest.release), and the version it runs if the extension downloaded it.
+// latest.release), and the version it runs if the extension downloaded it, or the
+// smithy.server.executable it runs.
 async function getServer(
     context: vscode.ExtensionContext,
     languageServerVersion: string
-): Promise<{ server: lsp.Executable; version?: string }> {
+): Promise<{ server: lsp.Executable; version?: string; executable?: string }> {
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
@@ -311,13 +341,17 @@ async function getServer(
                     : serverExecutable;
             // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
             // Pass the argument in the command, since Node deprecates args with shell (DEP0190).
-            return { server: { command: `"${path}" 0`, args: [], options: { shell: true } } };
+            return {
+                server: { command: `"${path}" 0`, args: [], options: { shell: true } },
+                executable: serverExecutable,
+            };
         }
         return {
             server: {
                 command: serverExecutable,
                 args: ['0'],
             },
+            executable: serverExecutable,
         };
     }
 
