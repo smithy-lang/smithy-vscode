@@ -2,6 +2,7 @@
 
 ## next
 
+- Changed the language server status bar item to show the version that's running. smithy-language-server 0.11.0 and later report their version, which the status bar also shows for `smithy.server.executable`. For older servers, it shows the downloaded version [#280](https://github.com/smithy-lang/smithy-vscode/pull/280)
 - Changed the extension to restart smithy-language-server when `smithy.server.javaHome` changes, instead of requiring a window reload. The server restarts with the version it's running, without checking for a newer release, and keeps running if the new path has no `bin/java` [#268](https://github.com/smithy-lang/smithy-vscode/pull/268), [#274](https://github.com/smithy-lang/smithy-vscode/pull/274)
 - Changed the extension to restart smithy-language-server when `smithy.server.executable` changes, instead of requiring a window reload. The running server keeps running if the new executable doesn't exist or isn't executable [#275](https://github.com/smithy-lang/smithy-vscode/pull/275)
 
