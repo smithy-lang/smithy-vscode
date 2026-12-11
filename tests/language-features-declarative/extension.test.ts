@@ -1,7 +1,7 @@
 import { afterEach, before, suite, test } from 'node:test';
 import * as assert from 'assert';
 import type { TextEditor } from 'vscode';
-import { getDocUri, waitFor, vscode } from '../helper.ts';
+import { getDocUri, vscode } from '../helper.ts';
 
 // Tests the snippets and language configuration that package.json contributes, which work without
 // the language server.
@@ -9,16 +9,14 @@ suite('language-features-declarative', function () {
     const mainUri = getDocUri(import.meta.dirname, 'main.smithy');
     let editor: TextEditor;
 
-    // Runs `command` on main.smithy's last line, which is empty, and returns the text it added, with
-    // LF line endings. Emptying the document instead makes the server publish invalid diagnostics:
-    // https://github.com/smithy-lang/smithy-language-server/issues/277
-    const runOnLastLine = async (command: string, args?: object) => {
-        const lastLine = () => editor.document.lineAt(editor.document.lineCount - 1).range;
-        const start = lastLine().start;
-        assert.ok(lastLine().isEmpty, 'main.smithy should end with a newline');
-        editor.selection = new vscode.Selection(start, start);
+    // Empties main.smithy, runs `command` in it, and returns its text, with LF line endings.
+    const runInEmptyDocument = async (command: string, args?: object) => {
+        const document = editor.document;
+        await editor.edit((builder) =>
+            builder.delete(new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)))
+        );
         await vscode.commands.executeCommand(command, args);
-        return editor.document.getText(new vscode.Range(start, lastLine().end)).replace(/\r\n/g, '\n');
+        return document.getText().replace(/\r\n/g, '\n');
     };
 
     before(async () => {
@@ -36,7 +34,7 @@ suite('language-features-declarative', function () {
     });
 
     test('Should insert snippets', async () => {
-        const text = await runOnLastLine('editor.action.insertSnippet', {
+        const text = await runInEmptyDocument('editor.action.insertSnippet', {
             langId: 'smithy',
             name: 'Add Structure shape',
         });
@@ -57,20 +55,7 @@ suite('language-features-declarative', function () {
         ['"""', '"""'],
     ]) {
         test(`Should auto-close ${open}`, async () => {
-            // VS Code only auto-closes once the lines above the cursor are tokenized, and after a
-            // document change, such as the previous test's revert, it tokenizes them again on a web
-            // worker. So retry, clearing the line before each try.
-            await waitFor(
-                `${open} to auto-close`,
-                async () => {
-                    const lastLine = editor.document.lineAt(editor.document.lineCount - 1).range;
-                    await editor.edit((builder) => builder.delete(lastLine));
-                    // Throw, rather than return false, so a timeout reports the last text typed.
-                    assert.equal(await runOnLastLine('type', { text: open }), open + close);
-                    return true;
-                },
-                30_000
-            );
+            assert.equal(await runInEmptyDocument('type', { text: open }), open + close);
         });
     }
 });
