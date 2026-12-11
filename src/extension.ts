@@ -16,11 +16,9 @@ import { logger } from './logger';
 
 let client: lsp.LanguageClient;
 
-// The command and args of the running language server, which include its version and Java path.
-let serverCommand: string | undefined;
-
-// The initialization options of the running language server.
-let serverInitializationOptions: string | undefined;
+// The command, args, and initialization options of the running language server. The args include
+// its version and Java path.
+let serverLaunch: string | undefined;
 
 // The version of the running language server, if the extension downloaded it.
 let serverVersion: string | undefined;
@@ -82,8 +80,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
     }
-    serverCommand = undefined;
-    serverInitializationOptions = undefined;
+    serverLaunch = undefined;
     serverVersion = undefined;
 
     const initializationOptions = getInitializationOptions();
@@ -103,8 +100,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     });
 
     await client.start();
-    serverCommand = JSON.stringify([server.command, server.args]);
-    serverInitializationOptions = JSON.stringify(initializationOptions);
+    serverLaunch = JSON.stringify([server.command, server.args, initializationOptions]);
     serverVersion = version;
 }
 
@@ -142,8 +138,7 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
         // getServer already logged the executable, if any.
         const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
         if (
-            JSON.stringify([server.command, server.args]) === serverCommand &&
-            JSON.stringify(getInitializationOptions()) === serverInitializationOptions &&
+            JSON.stringify([server.command, server.args, getInitializationOptions()]) === serverLaunch &&
             client?.isRunning()
         ) {
             logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
