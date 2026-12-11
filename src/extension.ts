@@ -16,14 +16,9 @@ import { logger } from './logger';
 
 let client: lsp.LanguageClient;
 
-// The command and args of the running language server, which include its version and Java path.
-let serverCommand: string | undefined;
-
-// The initialization options of the running language server.
-let serverInitializationOptions: string | undefined;
-
-// The version of the running language server, if the extension downloaded it.
-let serverVersion: string | undefined;
+// The running language server: its command, args, and initialization options, and its version if the
+// extension downloaded it. The args include the version and Java path.
+let runningServer: { launch: string; version: string | undefined } | undefined;
 
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
@@ -82,9 +77,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
     }
-    serverCommand = undefined;
-    serverInitializationOptions = undefined;
-    serverVersion = undefined;
+    runningServer = undefined;
 
     const initializationOptions = getInitializationOptions();
     client = new lsp.LanguageClient('smithy', 'Smithy', server, {
@@ -103,9 +96,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     });
 
     await client.start();
-    serverCommand = JSON.stringify([server.command, server.args]);
-    serverInitializationOptions = JSON.stringify(initializationOptions);
-    serverVersion = version;
+    runningServer = { launch: JSON.stringify([server.command, server.args, initializationOptions]), version };
 }
 
 // Restarts the language server if the settings resolve to a command or initialization options other
@@ -123,7 +114,7 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             // Download before stopping the running server, which keeps running if this fails.
             const languageServerVersion = changed.includes('smithy.server.version')
                 ? version
-                : serverVersion ?? version;
+                : runningServer?.version ?? version;
             ({ server, version: resolvedVersion } = await getServer(context, languageServerVersion));
         } catch (err) {
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
@@ -142,8 +133,7 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
         // getServer already logged the executable, if any.
         const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
         if (
-            JSON.stringify([server.command, server.args]) === serverCommand &&
-            JSON.stringify(getInitializationOptions()) === serverInitializationOptions &&
+            JSON.stringify([server.command, server.args, getInitializationOptions()]) === runningServer?.launch &&
             client?.isRunning()
         ) {
             logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
