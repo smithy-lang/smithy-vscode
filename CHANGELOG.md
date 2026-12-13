@@ -2,7 +2,8 @@
 
 ## next
 
-- Raised the minimum `smithy.server.version` to 0.8.0. If it's set to a version from 0.4.0 to 0.7.0, the extension shows an error with a "Pick a version" button and doesn't start the language server until a supported version is picked. `smithy.server.executable` can still run any version [#289](https://github.com/smithy-lang/smithy-vscode/pull/289)
+- Raised the minimum `smithy.server.version` to 0.8.0. If it's set to a version from 0.4.0 to 0.7.0, the extension shows an error with a "Pick a version" button and doesn't start the language server until a supported version is picked [#289](https://github.com/smithy-lang/smithy-vscode/pull/289)
+- Changed the extension to start smithy-language-server without the `0` port argument, which 0.7.0 and later don't need. `smithy.server.executable` must now run smithy-language-server 0.7.0 or later [#291](https://github.com/smithy-lang/smithy-vscode/pull/291)
 - Removed the `smithyLsp.*` settings, deprecated in 0.9.0. Use `smithy.trace.server` instead of `smithyLsp.trace.server`, `smithy.server.version` instead of `smithyLsp.version`, and `smithy.server.diagnostics.minimumSeverity` instead of `smithyLsp.diagnostics.minimumSeverity`. If you set only a `smithyLsp.*` setting, its `smithy.*` replacement or that setting's default now applies. For example, a version pinned only with `smithyLsp.version` changes to `latest.release`. `smithyLsp.onlyReloadOnSave` has no replacement [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
 - Removed the `smithy.maxNumberOfProblems` and `smithyLsp.maxNumberOfProblems` settings, which had no effect [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
 
