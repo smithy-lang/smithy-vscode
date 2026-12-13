@@ -63,15 +63,18 @@
         "commands": [
             {
                 "command": "smithy.runSelector",
-                "title": "Smithy:Selector:Run"
+                "title": "Run Selector",
+                "category": "Smithy"
             },
             {
                 "command": "smithy.clearSelector",
-                "title": "Smithy:Selector:Clear"
+                "title": "Clear Selector",
+                "category": "Smithy"
             },
             {
                 "command": "smithy.toggleVersionPolicy",
-                "title": "Smithy: Change Language Server Version"
+                "title": "Change Language Server Version",
+                "category": "Smithy"
             }
         ],
         "menus": {

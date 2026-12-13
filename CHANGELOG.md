@@ -5,6 +5,7 @@
 - Raised the minimum `smithy.server.version` to 0.8.0. If it's set to a version from 0.4.0 to 0.7.0, the extension shows an error with a "Pick a version" button and doesn't start the language server until a supported version is picked. `smithy.server.executable` can still run any version [#289](https://github.com/smithy-lang/smithy-vscode/pull/289)
 - Removed the `smithyLsp.*` settings, deprecated in 0.9.0. Use `smithy.trace.server` instead of `smithyLsp.trace.server`, `smithy.server.version` instead of `smithyLsp.version`, and `smithy.server.diagnostics.minimumSeverity` instead of `smithyLsp.diagnostics.minimumSeverity`. If you set only a `smithyLsp.*` setting, its `smithy.*` replacement or that setting's default now applies. For example, a version pinned only with `smithyLsp.version` changes to `latest.release`. `smithyLsp.onlyReloadOnSave` has no replacement [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
 - Removed the `smithy.maxNumberOfProblems` and `smithyLsp.maxNumberOfProblems` settings, which had no effect [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
+- Renamed the `Smithy:Selector:Run` and `Smithy:Selector:Clear` commands to `Smithy: Run Selector` and `Smithy: Clear Selector`, so typing "run selector" in the Command Palette finds them. The command IDs are unchanged [#296](https://github.com/smithy-lang/smithy-vscode/pull/296)
 
 ## 0.11.3 (2026-12-11)
 
