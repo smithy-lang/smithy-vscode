@@ -21,15 +21,15 @@ export function isSupportedVersion(version: string): boolean {
     return EXACT_VERSION.test(version) && compareVersions(version, MINIMUM_VERSION) >= 0;
 }
 
-// Names of the release zip for this platform, without the `smithy-language-server-` prefix and
-// `.zip` suffix, in order of preference.
-function platformNames(): string[] {
+// Name of the release zip for this platform, without the `smithy-language-server-` prefix and
+// `.zip` suffix.
+function platformName(): string {
     const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : undefined;
     if (!arch || !['darwin', 'linux', 'win32'].includes(process.platform)) {
         throw new Error(`smithy-language-server isn't available for ${process.platform}-${process.arch}`);
     }
     // There is no Windows arm64 build. Windows on arm64 runs the x86_64 build under emulation.
-    return process.platform === 'win32' ? ['windows-x86_64'] : [`${process.platform}-${arch}`];
+    return process.platform === 'win32' ? 'windows-x86_64' : `${process.platform}-${arch}`;
 }
 
 // Returns the installed version, launch script, and classpath of smithy-language-server `version`
@@ -96,16 +96,14 @@ async function installLanguageServer(installRoot: string, version: string): Prom
     try {
         const releaseUrl = `${RELEASES_URL}/download/${version}`;
         const checksums = parseChecksums(await fetchText(`${releaseUrl}/checksums_sha256.txt`));
-        const asset = platformNames()
-            .map((name) => `smithy-language-server-${name}.zip`)
-            .find((name) => checksums.has(name));
+        const asset = `smithy-language-server-${platformName()}.zip`;
+        const expected = checksums.get(asset);
 
-        if (!asset) {
+        if (!expected) {
             throw new Error(`smithy-language-server ${version} has no release zip for this platform`);
         }
 
         const zipFile = join(tempDir, asset);
-        const expected = checksums.get(asset);
         const sha256 = await downloadFile(`${releaseUrl}/${asset}`, zipFile);
 
         if (sha256 !== expected) {
