@@ -24,6 +24,12 @@
     ],
     "main": "./out/src/extension",
     "preview": true,
+    "capabilities": {
+        "untrustedWorkspaces": {
+            "supported": "limited",
+            "description": "smithy-language-server runs only in trusted workspaces, because it loads the project's dependencies."
+        }
+    },
     "activationEvents": [
         "workspaceContains:**/smithy-build.json",
         "workspaceContains:**/*.smithy",
@@ -78,11 +84,15 @@
             "commandPalette": [
                 {
                     "command": "smithy.runSelector",
-                    "when": "editorLangId == smithy"
+                    "when": "editorLangId == smithy && isWorkspaceTrusted"
                 },
                 {
                     "command": "smithy.clearSelector",
-                    "when": "editorLangId == smithy"
+                    "when": "editorLangId == smithy && isWorkspaceTrusted"
+                },
+                {
+                    "command": "smithy.toggleVersionPolicy",
+                    "when": "isWorkspaceTrusted"
                 }
             ]
         },
