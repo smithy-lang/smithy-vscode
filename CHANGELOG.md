@@ -1,5 +1,9 @@
 # Smithy VSCode Extension Changelog
 
+## next
+
+- Raised the minimum `smithy.server.version` to 0.8.0. If it's set to a version from 0.4.0 to 0.7.0, the extension shows an error with a "Pick a version" button and doesn't start the language server until a supported version is picked. `smithy.server.executable` can still run any version [#289](https://github.com/smithy-lang/smithy-vscode/pull/289)
+
 ## 0.11.3 (2026-12-11)
 
 - Changed the extension to restart smithy-language-server when `smithy.server.javaHome` changes, instead of requiring a window reload. The server restarts with the version it's running, without checking for a newer release, and keeps running if the new path has no `bin/java` [#268](https://github.com/smithy-lang/smithy-vscode/pull/268), [#274](https://github.com/smithy-lang/smithy-vscode/pull/274)
