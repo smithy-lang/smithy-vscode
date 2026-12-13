@@ -116,6 +116,7 @@
                 "smithy.server.executable": {
                     "type": "string",
                     "default": null,
+                    "scope": "machine",
                     "description": "Executable to run smithy-language-server, instead of the one managed by the extension. Can be the executable name if it is on your PATH, or an absolute path to the executable. Must run smithy-language-server 0.7.0 or later. If `null`, the extension will download it."
                 },
                 "smithy.server.javaHome": {
