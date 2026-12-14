@@ -152,7 +152,6 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 function getInitializationOptions() {
     return {
         'diagnostics.minimumSeverity': config.getServerDiagnosticsMinimumSeverity(),
-        onlyReloadOnSave: config.getServerOnlyReloadOnSave(),
     };
 }
 
@@ -420,7 +419,7 @@ async function promptUnsupportedVersion(version: string): Promise<void> {
     const pickVersion = 'Pick a version';
     const choice = await vscode.window.showErrorMessage(
         `Smithy Language Server ${version} isn't supported. Pick version ${MINIMUM_VERSION} or later, ` +
-            'or set smithy.server.executable to run your own installation. If smithyLsp.version is set, remove it.',
+            'or set smithy.server.executable to run your own installation.',
         pickVersion
     );
     if (choice === pickVersion) {
