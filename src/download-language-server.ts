@@ -8,8 +8,8 @@ import { logger } from './logger';
 
 const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
 
-// The oldest release with a self-contained zip for each platform.
-export const MINIMUM_VERSION = '0.4.0';
+// The first release after 0.7.0, whose zips use a different Windows name and layout.
+export const MINIMUM_VERSION = '0.8.0';
 
 // Matches an exact version such as 0.9.0, and not anything else, such as a range.
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
@@ -21,16 +21,15 @@ export function isSupportedVersion(version: string): boolean {
     return EXACT_VERSION.test(version) && compareVersions(version, MINIMUM_VERSION) >= 0;
 }
 
-// Names of the release zip for this platform, without the `smithy-language-server-` prefix and
-// `.zip` suffix, in order of preference.
-function platformNames(): string[] {
+// Name of the release zip for this platform, without the `smithy-language-server-` prefix and
+// `.zip` suffix.
+function platformName(): string {
     const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : undefined;
     if (!arch || !['darwin', 'linux', 'win32'].includes(process.platform)) {
         throw new Error(`smithy-language-server isn't available for ${process.platform}-${process.arch}`);
     }
     // There is no Windows arm64 build. Windows on arm64 runs the x86_64 build under emulation.
-    // 0.7.0 named it windows-x64.
-    return process.platform === 'win32' ? ['windows-x86_64', 'windows-x64'] : [`${process.platform}-${arch}`];
+    return process.platform === 'win32' ? 'windows-x86_64' : `${process.platform}-${arch}`;
 }
 
 // Returns the installed version, launch script, and classpath of smithy-language-server `version`
@@ -97,16 +96,14 @@ async function installLanguageServer(installRoot: string, version: string): Prom
     try {
         const releaseUrl = `${RELEASES_URL}/download/${version}`;
         const checksums = parseChecksums(await fetchText(`${releaseUrl}/checksums_sha256.txt`));
-        const asset = platformNames()
-            .map((name) => `smithy-language-server-${name}.zip`)
-            .find((name) => checksums.has(name));
+        const asset = `smithy-language-server-${platformName()}.zip`;
+        const expected = checksums.get(asset);
 
-        if (!asset) {
+        if (!expected) {
             throw new Error(`smithy-language-server ${version} has no release zip for this platform`);
         }
 
         const zipFile = join(tempDir, asset);
-        const expected = checksums.get(asset);
         const sha256 = await downloadFile(`${releaseUrl}/${asset}`, zipFile);
 
         if (sha256 !== expected) {
@@ -117,7 +114,7 @@ async function installLanguageServer(installRoot: string, version: string): Prom
         await extractZip(zipFile, extractDir);
 
         try {
-            await rename(await findInstallationRoot(extractDir), installDir);
+            await rename(extractDir, installDir);
         } catch (err) {
             // Another window may have finished the same download first.
             if (!(await exists(launchScript))) {
@@ -296,15 +293,6 @@ async function extractZip(zipFile: string, dest: string): Promise<void> {
     } finally {
         await zip.close();
     }
-}
-
-// The 0.7.0 zips put the installation in a top-level directory; other versions don't.
-async function findInstallationRoot(extractDir: string): Promise<string> {
-    const entries = await readdir(extractDir);
-    if (!entries.includes('bin') && entries.length === 1) {
-        return join(extractDir, entries[0]);
-    }
-    return extractDir;
 }
 
 function exists(file: string): Promise<boolean> {

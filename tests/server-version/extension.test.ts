@@ -163,8 +163,8 @@ suite('server-version', function () {
             );
         };
 
-        test("Should list versions newest first, leaving out versions below 0.4.0 and tags that aren't versions", async (t) => {
-            const tags = ['0.9.0', '0.3.0', 'v0.9.1', '0.10.0', '0.9.1-rc.1', '0.4.0', '0.9', '0.2.4'];
+        test("Should list versions newest first, leaving out versions below 0.8.0 and tags that aren't versions", async (t) => {
+            const tags = ['0.9.0', '0.7.0', 'v0.9.1', '0.10.0', '0.9.1-rc.1', '0.8.0', '0.9', '0.2.4'];
             stubReleasesFeed(t, async () => new Response(feedOf(tags)));
             let items: readonly string[] | undefined;
             t.mock.method(vscode.window, 'showQuickPick', async (picked: readonly string[]) => {
@@ -173,7 +173,7 @@ suite('server-version', function () {
             });
 
             await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
-            assert.deepEqual(items, ['0.10.0', '0.9.0', '0.4.0']);
+            assert.deepEqual(items, ['0.10.0', '0.9.0', '0.8.0']);
         });
 
         test('Should leave smithy.server.version unchanged when the picker is cancelled', async (t) => {
