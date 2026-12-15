@@ -66,6 +66,29 @@ async function go() {
         })
     );
 
+    // Confirm that bundled and vsce packaged extension can be installed. Suites with workspace trust
+    // run the installed extension. It's installed in its own folder, so the other suites run only the
+    // extension under development.
+    const trustExtensionsDir = resolve(testDataPath, 'trust-extensions');
+    const [cli] = resolveCliArgsFromVSCodeExecutablePath(vscodeExecutablePath, { reuseMachineInstall: true });
+
+    const installArgs = [
+        `--extensions-dir=${trustExtensionsDir}`,
+        `--user-data-dir=${userDataDir}`,
+        '--install-extension',
+        'smithy-vscode.vsix',
+        '--force',
+    ];
+    // On Windows the CLI is a .cmd file, which Node can only run through a shell. Quote each
+    // argument, since the paths may contain spaces.
+    const result =
+        process.platform === 'win32'
+            ? spawnSync([cli, ...installArgs].map((arg) => `"${arg}"`).join(' '), { encoding: 'utf-8', shell: true })
+            : spawnSync(cli, installArgs, { encoding: 'utf-8' });
+
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /Extension 'smithy-vscode.vsix' was successfully installed./);
+
     const runs = [
         ...suites
             .filter((suite) => isolatedSuites.includes(suite))
@@ -80,7 +103,7 @@ async function go() {
     for (const run of runs) {
         // Load the settings only now, since they may depend on earlier runs, such as the language
         // server they downloaded.
-        let settings = {};
+        let settings: Record<string, unknown> = {};
         let env = {};
 
         if (run.settingsPath && existsSync(run.settingsPath)) {
@@ -97,13 +120,15 @@ async function go() {
             })
         );
 
-        await runTests({
+        const workspaceTrust = settings['security.workspace.trust.enabled'] === true;
+        await (workspaceTrust ? runTestsWithWorkspaceTrust : runTests)({
             vscodeExecutablePath,
             // The empty built-in extensions folder has no JSON language, so smithy-build.json would
             // open as plain text, and the client wouldn't sync it with the language server. This
             // extension only declares the JSON language.
             extensionDevelopmentPath: [
-                extensionDevelopmentPath,
+                // VS Code doesn't apply Restricted Mode to extensions under development.
+                ...(workspaceTrust ? [] : [extensionDevelopmentPath]),
                 resolve(import.meta.dirname, 'json-language-extension'),
             ],
             extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
@@ -117,6 +142,7 @@ async function go() {
                 '--disable-gpu',
                 `--builtin-extensions-dir=${builtinExtensionsDir}`,
                 `--user-data-dir=${userDataDir}`,
+                ...(workspaceTrust ? [`--extensions-dir=${trustExtensionsDir}`] : []),
                 // VS Code logs its own info messages (startup, storage, accounts, extension host)
                 // for every suite. Only show warnings and errors. This also hides extension host
                 // stdout, so helper.ts writes the test report to stderr.
@@ -129,20 +155,36 @@ async function go() {
             ],
         });
     }
+}
 
-    // Confirm that bundled and vsce packaged extension can be installed.
-    const [cli, ...args] = resolveCliArgsFromVSCodeExecutablePath(vscodeExecutablePath);
+// Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust.
+// TODO: Use runTests once it can keep workspace trust enabled (microsoft/vscode-test#381).
+function runTestsWithWorkspaceTrust(options: Parameters<typeof runTests>[0]): void {
+    assert.ok(options.vscodeExecutablePath);
 
-    const installArgs = [...args, '--install-extension', 'smithy-vscode.vsix', '--force'];
-    // On Windows the CLI is a .cmd file, which Node can only run through a shell. Quote each
-    // argument, since the paths may contain spaces.
-    const result =
-        process.platform === 'win32'
-            ? spawnSync([cli, ...installArgs].map((arg) => `"${arg}"`).join(' '), { encoding: 'utf-8', shell: true })
-            : spawnSync(cli, installArgs, { encoding: 'utf-8' });
+    const args = [
+        ...(options.launchArgs ?? []),
+        '--no-sandbox',
+        '--disable-gpu-sandbox',
+        '--disable-updates',
+        '--skip-welcome',
+        '--skip-release-notes',
+        '--no-cached-data',
+        `--extensionTestsPath=${options.extensionTestsPath}`,
+        ...[options.extensionDevelopmentPath]
+            .flat()
+            .map((developmentPath) => `--extensionDevelopmentPath=${developmentPath}`),
+    ];
 
-    assert.equal(result.status, 0);
-    assert.match(result.stdout, /Extension 'smithy-vscode.vsix' was successfully installed./);
+    const { status, signal } = spawnSync(options.vscodeExecutablePath, args, {
+        env: { ...process.env, ...options.extensionTestsEnv },
+        stdio: 'inherit',
+    });
+
+    console.log(`Exit code:   ${status ?? signal}`);
+    if (status !== 0) {
+        throw new Error(`VS Code exited with ${status ?? signal}`);
+    }
 }
 
 go().catch((err) => {

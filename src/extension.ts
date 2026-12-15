@@ -30,6 +30,24 @@ export async function activate(context: vscode.ExtensionContext) {
     // The client doesn't dispose a channel passed in via options, so we own its lifecycle.
     context.subscriptions.push(logger);
 
+    // The language server loads the project's dependencies, and Smithy runs trait and validator classes
+    // from them, so starting it can run code from the workspace.
+    if (!vscode.workspace.isTrusted) {
+        logger.info("The workspace isn't trusted. smithy-language-server will start once you trust it.");
+        context.subscriptions.push(
+            vscode.workspace.onDidGrantWorkspaceTrust(() =>
+                activateInTrustedWorkspace(context).catch((err) =>
+                    logger.error(`smithy-language-server failed to start: ${err}`)
+                )
+            )
+        );
+        return;
+    }
+
+    await activateInTrustedWorkspace(context);
+}
+
+async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Promise<void> {
     promptVersionPolicy(context);
     createVersionStatusBarItem(context);
     // Registered before getServer, so the status bar item still works if the server can't be set up.
