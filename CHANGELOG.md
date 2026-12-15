@@ -7,6 +7,7 @@
 - Added support for Restricted Mode. In an untrusted workspace, `.smithy` files get syntax highlighting and snippets, and smithy-language-server starts once you trust the workspace, since it loads the project's dependencies. The selector and version commands and the version status bar item appear only in trusted workspaces [#298](https://github.com/smithy-lang/smithy-vscode/pull/298)
 - Removed the `smithyLsp.*` settings, deprecated in 0.9.0. Use `smithy.trace.server` instead of `smithyLsp.trace.server`, `smithy.server.version` instead of `smithyLsp.version`, and `smithy.server.diagnostics.minimumSeverity` instead of `smithyLsp.diagnostics.minimumSeverity`. If you set only a `smithyLsp.*` setting, its `smithy.*` replacement or that setting's default now applies. For example, a version pinned only with `smithyLsp.version` changes to `latest.release`. `smithyLsp.onlyReloadOnSave` has no replacement [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
 - Removed the `smithy.maxNumberOfProblems` and `smithyLsp.maxNumberOfProblems` settings, which had no effect [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
+- Renamed the `Smithy:Selector:Run` and `Smithy:Selector:Clear` commands to `Smithy: Run Selector` and `Smithy: Clear Selector`, so typing "run selector" in the Command Palette finds them. The command IDs are unchanged [#296](https://github.com/smithy-lang/smithy-vscode/pull/296)
 
 ## 0.11.3 (2026-12-11)
 
