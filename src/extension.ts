@@ -299,15 +299,9 @@ async function getServer(
                           .find((file) => existsSync(file)) ?? serverExecutable
                     : serverExecutable;
             // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
-            // Pass the argument in the command, since Node deprecates args with shell (DEP0190).
-            return { server: { command: `"${path}" 0`, args: [], options: { shell: true } } };
+            return { server: { command: `"${path}"`, options: { shell: true } } };
         }
-        return {
-            server: {
-                command: serverExecutable,
-                args: ['0'],
-            },
-        };
+        return { server: { command: serverExecutable } };
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
@@ -331,7 +325,7 @@ async function getServer(
         // The launch scripts always use the bundled Java runtime, so run the server's main class directly.
         logger.info(`Using smithy-language-server ${version} with ${javaExecutable}`);
         return {
-            server: { command: javaExecutable, args: ['-cp', classpath, 'software.amazon.smithy.lsp.Main', '0'] },
+            server: { command: javaExecutable, args: ['-cp', classpath, 'software.amazon.smithy.lsp.Main'] },
             version,
         };
     }
@@ -339,11 +333,10 @@ async function getServer(
 
     if (process.platform === 'win32') {
         // Node can only run .bat files through a shell. Quote the path, which may contain spaces.
-        // Pass the argument in the command, since Node deprecates args with shell (DEP0190).
-        return { server: { command: `"${launchScript}" 0`, args: [], options: { shell: true } }, version };
+        return { server: { command: `"${launchScript}"`, options: { shell: true } }, version };
     }
 
-    return { server: { command: launchScript, args: ['0'] }, version };
+    return { server: { command: launchScript }, version };
 }
 
 // Why `executable`, a path or a name on PATH, can't be found as an executable file, or undefined if it
