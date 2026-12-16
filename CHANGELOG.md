@@ -10,6 +10,7 @@
 - Removed the `smithy.maxNumberOfProblems` and `smithyLsp.maxNumberOfProblems` settings, which had no effect [#290](https://github.com/smithy-lang/smithy-vscode/pull/290)
 - Renamed the `Smithy:Selector:Run` and `Smithy:Selector:Clear` commands to `Smithy: Run Selector` and `Smithy: Clear Selector`, so typing "run selector" in the Command Palette finds them. The command IDs are unchanged [#296](https://github.com/smithy-lang/smithy-vscode/pull/296)
 - Fixed `Smithy: Run Selector` and opening files from dependency JARs showing `Cannot read properties of undefined (reading 'sendRequest')` before the extension launches the language server, for example while the server downloads, or after setup fails because of an unsupported version or a failed download. They now show `Smithy Language Server isn't running.` [#300](https://github.com/smithy-lang/smithy-vscode/pull/300)
+- Fixed `Smithy: Run Selector` and opening files from dependency JARs showing `Client is not running` after the language server fails to start. They now show `Smithy Language Server isn't running.` [#302](https://github.com/smithy-lang/smithy-vscode/pull/302)
 - Fixed the extension restarting smithy-language-server up to 4 more times, with an error for each, when the server exits while starting, including while it restarts after a crash. A server that exits while starting is no longer restarted [#303](https://github.com/smithy-lang/smithy-vscode/pull/303)
 
 ## 0.11.3 (2026-12-11)
