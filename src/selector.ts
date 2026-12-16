@@ -6,12 +6,13 @@ const SelectorCommandRequest = {
 };
 
 export default class SelectorHandler {
-    // Returns the current client, which changes when the language server restarts.
-    private getClient: () => lsp.LanguageClient;
+    // Returns the current client, which changes when the language server restarts, or undefined while
+    // no language server is running.
+    private getClient: () => lsp.LanguageClient | undefined;
     private expression: string = 'Enter selector expression';
     private decorationType: vscode.TextEditorDecorationType;
 
-    constructor(getClient: () => lsp.LanguageClient) {
+    constructor(getClient: () => lsp.LanguageClient | undefined) {
         this.getClient = getClient;
         this.decorationType = createDecorationType();
     }
@@ -36,9 +37,15 @@ export default class SelectorHandler {
         await this.clear();
         this.expression = expression;
 
+        const client = this.getClient();
+        if (!client) {
+            vscode.window.showErrorMessage("Smithy Language Server isn't running.");
+            return;
+        }
+
         let response: lsp.Location[];
         try {
-            response = await this.getClient().sendRequest(SelectorCommandRequest.type, { expression });
+            response = await client.sendRequest(SelectorCommandRequest.type, { expression });
         } catch (err) {
             // smithy-language-server 0.11.0 and later reject an invalid expression. Earlier versions return no
             // locations.
