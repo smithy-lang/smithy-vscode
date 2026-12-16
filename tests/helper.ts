@@ -1,4 +1,5 @@
 import type { Uri } from 'vscode';
+import * as assert from 'assert';
 import { globSync } from 'fs';
 import { createRequire } from 'module';
 import { delimiter, resolve } from 'path';
@@ -68,6 +69,59 @@ export async function waitForPublishedDiagnostics(uri: Uri): Promise<void> {
     await waitFor(`diagnostics to be published for ${uri.fsPath}`, () =>
         vscode.languages.getDiagnostics().some(([published]) => published.toString() === uri.toString())
     );
+}
+
+// Shorter than the default timeout, since the language server is already installed.
+export const RESTART_TIMEOUT_MS = 30_000;
+
+// Counts language server stops through the diagnostics for `uri`, which must already be published.
+// The client clears its diagnostics when the server stops, and the new server publishes them again
+// once it starts.
+export function trackServerRestarts(uri: Uri) {
+    let stops = 0;
+
+    // Whether the listener last saw diagnostics for `uri`. VS Code delays diagnostics change events by
+    // up to 50 ms and merges them, so this can lag getDiagnostics(). Tests wait on this, so the
+    // listener sees a publish before the next change clears it.
+    let published = true;
+
+    // The time at which diagnostics last changed.
+    let lastChange = 0;
+
+    const isPublished = () =>
+        vscode.languages.getDiagnostics().some(([diagnosticsUri]) => diagnosticsUri.toString() === uri.toString());
+    const listener = vscode.languages.onDidChangeDiagnostics(() => {
+        lastChange = Date.now();
+        if (published && !isPublished()) {
+            stops++;
+        }
+        published = isPublished();
+    });
+
+    return {
+        get stops() {
+            return stops;
+        },
+        get published() {
+            return published;
+        },
+        get lastChange() {
+            return lastChange;
+        },
+
+        // Waits until the server has stopped `count` times since `stops` was `since`, and the last
+        // server has started.
+        async waitForRestarts(since: number, count: number) {
+            await waitFor(
+                `${count} language server restart(s)`,
+                () => stops >= since + count && published,
+                RESTART_TIMEOUT_MS
+            );
+            assert.equal(stops, since + count);
+        },
+
+        dispose: () => listener.dispose(),
+    };
 }
 
 // Test runner entry point for the extension host (runTest.ts sets this file as extensionTestsPath),

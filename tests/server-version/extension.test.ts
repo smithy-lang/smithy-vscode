@@ -1,11 +1,16 @@
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
-import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
+import {
+    getDocUri,
+    RESTART_TIMEOUT_MS,
+    trackServerRestarts,
+    waitFor,
+    waitForPublishedDiagnostics,
+    vscode,
+} from '../helper.ts';
 
 const LATEST_RELEASE = 'latest.release';
-// A restart takes a few seconds, since this suite's versions are already installed.
-const RESTART_TIMEOUT_MS = 30_000;
 
 // Each test changes smithy.server.version from the value the previous test left.
 suite('server-version', function () {
@@ -17,36 +22,12 @@ suite('server-version', function () {
     // latest.release resolves to it, which fails if GitHub marks an older release as latest.
     let newestVersion: string | undefined;
 
-    // Times at which the language server stopped. The client clears its diagnostics when the server
-    // stops, and the new server publishes them again once it starts.
-    const stops: number[] = [];
-
-    // Whether the listener last saw diagnostics for main.smithy. VS Code delays diagnostics change
-    // events by up to 50 ms and merges them, so this can lag isPublished(). Tests wait on this, so the
-    // listener sees a publish before the next change clears it.
-    let published = true;
-
-    // The time at which diagnostics last changed.
-    let lastChange = 0;
-
-    let listener: { dispose(): void } | undefined;
-
-    const isPublished = () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString());
+    let restarts: ReturnType<typeof trackServerRestarts>;
 
     const setVersion = (version: string | undefined) =>
         vscode.workspace
             .getConfiguration('smithy')
             .update('server.version', version, vscode.ConfigurationTarget.Global);
-
-    // Waits until the server has stopped `count` more times and the last server has started.
-    const waitForRestarts = async (since: number, count: number) => {
-        await waitFor(
-            `${count} language server restart(s)`,
-            () => stops.length >= since + count && published,
-            RESTART_TIMEOUT_MS
-        );
-        assert.equal(stops.length, since + count);
-    };
 
     before(async () => {
         installedVersion = vscode.workspace.getConfiguration('smithy').get<string>('server.version')!;
@@ -54,27 +35,21 @@ suite('server-version', function () {
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
         await waitForPublishedDiagnostics(mainUri);
 
-        listener = vscode.languages.onDidChangeDiagnostics(() => {
-            lastChange = Date.now();
-            if (published && !isPublished()) {
-                stops.push(Date.now());
-            }
-            published = isPublished();
-        });
+        restarts = trackServerRestarts(mainUri);
     });
 
-    after(() => listener?.dispose());
+    after(() => restarts?.dispose());
 
     test('Should restart the server when changed to latest.release', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await setVersion(LATEST_RELEASE);
-        await waitForRestarts(since, 1);
+        await restarts.waitForRestarts(since, 1);
     });
 
     test('Should restart again when changed during a restart', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await setVersion(installedVersion);
-        await waitFor('the server to stop', () => stops.length > since, RESTART_TIMEOUT_MS);
+        await waitFor('the server to stop', () => restarts.stops > since, RESTART_TIMEOUT_MS);
         await setVersion(LATEST_RELEASE);
 
         // The second restart can stop the server before it publishes diagnostics, which leaves no
@@ -82,66 +57,66 @@ suite('server-version', function () {
         // out if the second restart didn't switch to latest.release.
         await waitFor(
             'the language server to restart and settle',
-            () => stops.length > since && published && Date.now() - lastChange >= 2000,
+            () => restarts.stops > since && restarts.published && Date.now() - restarts.lastChange >= 2000,
             RESTART_TIMEOUT_MS
         );
-        assert.ok(stops.length <= since + 2, `stopped ${stops.length - since} times`);
+        assert.ok(restarts.stops <= since + 2, `stopped ${restarts.stops - since} times`);
     });
 
     test('Should restart the server when changed to a supported version', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await setVersion(installedVersion);
-        await waitForRestarts(since, 1);
+        await restarts.waitForRestarts(since, 1);
     });
 
     test('Should keep the server running when changed to an unsupported version', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         await setVersion('0.1');
         await setTimeout(3000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     });
 
     test('Should restart the server when a version is picked from the unsupported version prompt', async (t) => {
-        const since = stops.length;
+        const since = restarts.stops;
         // Restored automatically when the test finishes.
         t.mock.method(vscode.window, 'showErrorMessage', async () => 'Pick a version');
         let picked: string | undefined;
         t.mock.method(vscode.window, 'showQuickPick', async (items: readonly string[]) => (picked = items[0]));
 
         await setVersion('0.2');
-        await waitForRestarts(since, 1);
+        await restarts.waitForRestarts(since, 1);
         assert.ok(picked);
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), picked);
         newestVersion = picked;
     });
 
     test("Should keep the server running when the version can't be downloaded", async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         // A supported version that was never released.
         await setVersion('0.4.99');
         await setTimeout(5000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     });
 
     test('Should keep the server running when changed back to its version after a failed switch', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         assert.ok(newestVersion);
         await setVersion(newestVersion);
         await setTimeout(3000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     });
 
     test('Should keep the server running when the status bar switches from the latest version to latest.release', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         // Pinned to the newest version, so this switches to latest.release without opening the picker.
         await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), LATEST_RELEASE);
         await setTimeout(3000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     });
 
     // Each test opens the picker from latest.release and leaves it there.
@@ -213,7 +188,7 @@ suite('server-version', function () {
     });
 
     test('Should keep the server running when the status bar picks the version it runs', async () => {
-        const since = stops.length;
+        const since = restarts.stops;
         let done = false;
         const toggled = Promise.resolve(vscode.commands.executeCommand('smithy.toggleVersionPolicy')).finally(
             () => (done = true)
@@ -233,8 +208,8 @@ suite('server-version', function () {
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), newestVersion);
         assert.equal(vscode.workspace.getConfiguration('smithy').inspect('server.version')?.globalValue, newestVersion);
         await setTimeout(3000);
-        assert.equal(stops.length, since);
-        assert.ok(isPublished());
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
     });
 
     test('Should run selectors with the restarted server', async (t) => {
