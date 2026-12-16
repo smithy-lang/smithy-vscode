@@ -14,7 +14,7 @@ import downloadLanguageServerIfRequired, {
 } from './download-language-server';
 import { logger } from './logger';
 
-let client: lsp.LanguageClient;
+let client: lsp.LanguageClient | undefined;
 
 // The running language server: its command, args, and initialization options, and its version if the
 // extension downloaded it. The args include the version and Java path.

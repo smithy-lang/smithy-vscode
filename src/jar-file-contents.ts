@@ -6,14 +6,20 @@ const JarFileContentsRequest = {
 };
 
 export default class JarFileContentsProvider implements vscode.TextDocumentContentProvider {
-    // Returns the current client, which changes when the language server restarts.
-    private getClient: () => lsp.LanguageClient;
+    // Returns the current client, which changes when the language server restarts, or undefined while
+    // no language server is running.
+    private getClient: () => lsp.LanguageClient | undefined;
 
-    constructor(getClient: () => lsp.LanguageClient) {
+    constructor(getClient: () => lsp.LanguageClient | undefined) {
         this.getClient = getClient;
     }
 
     provideTextDocumentContent(uri: vscode.Uri, token: vscode.CancellationToken): vscode.ProviderResult<string> {
-        return this.getClient().sendRequest(JarFileContentsRequest.type, { uri: uri.toString() }, token);
+        const client = this.getClient();
+        if (!client) {
+            throw new Error("Smithy Language Server isn't running.");
+        }
+
+        return client.sendRequest(JarFileContentsRequest.type, { uri: uri.toString() }, token);
     }
 }
