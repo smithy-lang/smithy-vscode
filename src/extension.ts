@@ -98,7 +98,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     runningServer = undefined;
 
     const initializationOptions = getInitializationOptions();
-    client = new lsp.LanguageClient('smithy', 'Smithy', server, {
+    const newClient: lsp.LanguageClient = new lsp.LanguageClient('smithy', 'Smithy', server, {
         outputChannel: logger,
         // Don't switch to output window when the server returns output.
         revealOutputChannelOn: lsp.RevealOutputChannelOn.Never,
@@ -111,9 +111,28 @@ async function startClient(server: lsp.Executable, version: string | undefined):
         ],
 
         initializationOptions,
+
+        // The default handler also restarts a server that exits while starting, up to 4 times, each
+        // with its own error. Restart only a server that was running.
+        errorHandler: {
+            error: (error, message, count) => defaultErrorHandler.error(error, message, count),
+            closed: () =>
+                newClient.isRunning()
+                    ? defaultErrorHandler.closed()
+                    : { action: lsp.CloseAction.DoNotRestart, handled: true },
+        },
     });
 
+    const defaultErrorHandler = newClient.createDefaultErrorHandler();
+    client = newClient;
     await client.start();
+
+    // If the server exits while starting and isn't restarted, start() can resolve instead of rejecting,
+    // since the client clears its start promise when the connection closes.
+    if (!client.isRunning()) {
+        throw new Error('smithy-language-server exited while starting.');
+    }
+
     runningServer = { launch: JSON.stringify([server.command, server.args, initializationOptions]), version };
 }
 
