@@ -1,8 +1,13 @@
 import { DOMParser } from '@xmldom/xmldom';
 
 // Pins smithy.server.version to the second newest release, which is older than latest.release, so
-// switching between them restarts the language server with a different version.
+// switching between them restarts the language server with a different version. CI resolves it once
+// per run in the "Resolve versions" job and passes it in LSP_PREVIOUS_VERSION.
 export default async function settings() {
+    if (process.env.LSP_PREVIOUS_VERSION) {
+        return { 'smithy.server.version': process.env.LSP_PREVIOUS_VERSION };
+    }
+
     const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
     const response = await fetch(releasesFeedUrl, { signal: AbortSignal.timeout(30_000) });
 
