@@ -9,7 +9,7 @@ export default function settings({ testDataPath, userDataDir }: { testDataPath: 
     return { 'smithy.server.javaHome': javaHome, 'smithy.server.version': version };
 }
 
-// Copies the Java runtime included in the language server download, which the activation suite
+// Copies the Java runtime included in the language server download, which the shared run
 // installed, to `javaHome`.
 function copyJavaRuntime(userDataDir: string, javaHome: string): { javaHome: string; version: string } {
     const installRoot = resolve(
