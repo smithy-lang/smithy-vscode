@@ -1,6 +1,6 @@
 import { suite, test } from 'node:test';
 import * as assert from 'assert';
-import { getDocUri, waitFor, vscode } from '../helper.ts';
+import { getDocUri, LATEST_RELEASE_TIMEOUT_MS, waitFor, vscode } from '../helper.ts';
 
 suite('server-version-unsupported', function () {
     test("Run Selector shows an error when the language server isn't running", async (t) => {
@@ -41,7 +41,7 @@ suite('server-version-unsupported', function () {
         await waitFor(
             'diagnostics to be published for main.smithy',
             () => vscode.languages.getDiagnostics().some(([uri]) => uri.toString() === mainUri.toString()),
-            30_000
+            LATEST_RELEASE_TIMEOUT_MS
         );
 
         // Restored automatically when the test finishes.

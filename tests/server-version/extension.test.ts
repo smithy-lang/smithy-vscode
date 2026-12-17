@@ -3,6 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
 import {
     getDocUri,
+    LATEST_RELEASE_TIMEOUT_MS,
     RESTART_TIMEOUT_MS,
     trackServerRestarts,
     waitFor,
@@ -43,7 +44,7 @@ suite('server-version', function () {
     test('Should restart the server when changed to latest.release', async () => {
         const since = restarts.stops;
         await setVersion(LATEST_RELEASE);
-        await restarts.waitForRestarts(since, 1);
+        await restarts.waitForRestarts(since, 1, LATEST_RELEASE_TIMEOUT_MS);
     });
 
     test('Should restart again when changed during a restart', async () => {
@@ -58,7 +59,7 @@ suite('server-version', function () {
         await waitFor(
             'the language server to restart and settle',
             () => restarts.stops > since && restarts.published && Date.now() - restarts.lastChange >= 2000,
-            RESTART_TIMEOUT_MS
+            LATEST_RELEASE_TIMEOUT_MS
         );
         assert.ok(restarts.stops <= since + 2, `stopped ${restarts.stops - since} times`);
     });
@@ -66,7 +67,8 @@ suite('server-version', function () {
     test('Should restart the server when changed to a supported version', async () => {
         const since = restarts.stops;
         await setVersion(installedVersion);
-        await restarts.waitForRestarts(since, 1);
+        // The previous test's restart to latest.release may still be resolving it.
+        await restarts.waitForRestarts(since, 1, LATEST_RELEASE_TIMEOUT_MS);
     });
 
     test('Should keep the server running when changed to an unsupported version', async () => {
