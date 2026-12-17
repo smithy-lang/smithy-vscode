@@ -276,7 +276,9 @@ function updateVersionStatusBarItem(): void {
     const version = config.getServerVersion();
     if (version === LATEST_RELEASE) {
         item.text = `$(check) Smithy LS${versionSuffix} (latest)`;
-        item.tooltip = 'Smithy Language Server: using the latest release. Click to pin a version.';
+        item.tooltip = runningVersion
+            ? `Smithy Language Server: using v${runningVersion}, the latest release. Click to pin a version.`
+            : 'Smithy Language Server: using the latest release. Click to pin a version.';
     } else {
         item.text = '$(pin) Smithy LS v' + (runningVersion ?? version);
         item.tooltip = 'Smithy Language Server: pinned to v' + version + '. Click to switch to latest.';
