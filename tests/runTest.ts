@@ -161,7 +161,9 @@ async function go() {
         mkdirSync(run.userDataDir, { recursive: true });
         writeFileSync(outputFile, '');
         inProgress.add(output);
-        write(process.stdout, Buffer.from(`Running ${run.suites.join(', ')} in ${run.userDataDir}\n`));
+        // Printed now, so the log names the runs in progress even if this process is killed.
+        console.log(`Started ${run.suites.join(', ')} in ${run.userDataDir}`);
+        write(process.stdout, Buffer.from(`Running ${run.suites.join(', ')}\n`));
 
         try {
             const runStorage = resolve(run.userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension');
