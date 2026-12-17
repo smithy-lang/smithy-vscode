@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'child_process';
 import { once } from 'events';
-import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
-import { availableParallelism } from 'os';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
+import { availableParallelism, constants } from 'os';
 import { delimiter, resolve } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -120,10 +120,43 @@ async function go() {
     }));
 
     const failures: string[] = [];
+    // The output of the runs in progress, which is printed if this process is interrupted.
+    const inProgress = new Set<[NodeJS.WritableStream, Buffer][]>();
+    const print = (output: [NodeJS.WritableStream, Buffer][]) => {
+        for (const [stream, chunk] of output) {
+            stream.write(chunk);
+        }
+    };
+
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+        process.once(signal, () => {
+            for (const output of inProgress) {
+                print(output);
+                process.stderr.write(`Interrupted by ${signal}\n`);
+            }
+            inProgress.clear();
+
+            // Writes to a pipe can be asynchronous, such as on macOS, so exit once they're done.
+            process.stdout.write('', () =>
+                process.stderr.write('', () => process.exit(128 + constants.signals[signal]))
+            );
+        });
+    }
+
     const launch = async (run: (typeof runs)[number]) => {
         // Collect the run's output and print it when the run ends, so parallel runs don't interleave.
+        // Also write it to a file as it arrives, which CI uploads, in case this process is killed.
         const output: [NodeJS.WritableStream, Buffer][] = [];
-        output.push([process.stdout, Buffer.from(`Running ${run.suites.join(', ')} in ${run.userDataDir}\n`)]);
+        const outputFile = resolve(run.userDataDir, 'output.log');
+        const write = (stream: NodeJS.WritableStream, chunk: Buffer) => {
+            output.push([stream, chunk]);
+            appendFileSync(outputFile, chunk);
+        };
+
+        mkdirSync(run.userDataDir, { recursive: true });
+        writeFileSync(outputFile, '');
+        inProgress.add(output);
+        write(process.stdout, Buffer.from(`Running ${run.suites.join(', ')} in ${run.userDataDir}\n`));
 
         try {
             const runStorage = resolve(run.userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension');
@@ -153,7 +186,7 @@ async function go() {
             );
 
             const workspaceTrust = settings['security.workspace.trust.enabled'] === true;
-            await runVSCodeTests(output, {
+            await runVSCodeTests(write, {
                 vscodeExecutablePath,
                 // The empty built-in extensions folder has no JSON language, so smithy-build.json would
                 // open as plain text, and the client wouldn't sync it with the language server. This
@@ -188,12 +221,13 @@ async function go() {
                 ],
             });
         } catch (err) {
-            output.push([process.stderr, Buffer.from(`${err}\n`)]);
+            write(process.stderr, Buffer.from(`${err}\n`));
             failures.push(`${run.suites.join(', ')}: ${err}`);
         }
 
-        for (const [stream, chunk] of output) {
-            stream.write(chunk);
+        // Skip printing if an interrupt already printed it.
+        if (inProgress.delete(output)) {
+            print(output);
         }
     };
 
@@ -217,11 +251,14 @@ async function go() {
 }
 
 // Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust,
-// which the caller adds unless the run needs workspace trust. Unlike runTests, it adds the output and
-// the "Exit code" line to `output`, so they print together.
+// which the caller adds unless the run needs workspace trust. Unlike runTests, it passes the output and
+// the "Exit code" line to `write`, so they print together.
 // TODO: Use runTests once it can keep workspace trust enabled (microsoft/vscode-test#381) and
 // print its "Exit code" line to its stdout option.
-async function runVSCodeTests(output: [NodeJS.WritableStream, Buffer][], options: TestOptions): Promise<void> {
+async function runVSCodeTests(
+    write: (stream: NodeJS.WritableStream, chunk: Buffer) => void,
+    options: TestOptions
+): Promise<void> {
     assert.ok(options.vscodeExecutablePath);
 
     const args = [
@@ -241,11 +278,11 @@ async function runVSCodeTests(output: [NodeJS.WritableStream, Buffer][], options
     const child = spawn(options.vscodeExecutablePath, args, {
         env: { ...process.env, ...options.extensionTestsEnv },
     });
-    child.stdout.on('data', (chunk: Buffer) => output.push([process.stdout, chunk]));
-    child.stderr.on('data', (chunk: Buffer) => output.push([process.stderr, chunk]));
+    child.stdout.on('data', (chunk: Buffer) => write(process.stdout, chunk));
+    child.stderr.on('data', (chunk: Buffer) => write(process.stderr, chunk));
     const [status, signal] = await once(child, 'close');
 
-    output.push([process.stdout, Buffer.from(`Exit code:   ${status ?? signal}\n`)]);
+    write(process.stdout, Buffer.from(`Exit code:   ${status ?? signal}\n`));
     if (status !== 0) {
         throw new Error(`VS Code exited with ${status ?? signal}`);
     }
