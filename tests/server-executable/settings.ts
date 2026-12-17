@@ -30,7 +30,7 @@ function installDir(testDataPath: string): string {
     return resolve(testDataPath, 'server-executable');
 }
 
-// Copies the newest language server installed, by the activation suite, to `installDir`.
+// Copies the newest language server installed, by the shared run, to `installDir`.
 function copyLanguageServer(userDataDir: string, installDir: string): string {
     rmSync(installDir, { recursive: true, force: true });
     cpSync(resolve(installRoot(userDataDir), newestInstalledVersion(userDataDir)), installDir, {
