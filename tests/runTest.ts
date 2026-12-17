@@ -1,9 +1,15 @@
-import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { once } from 'events';
+import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
+import { availableParallelism } from 'os';
 import { delimiter, resolve } from 'path';
 import { pathToFileURL } from 'url';
 
-import { runTests, downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath } from '@vscode/test-electron';
+import {
+    downloadAndUnzipVSCode,
+    resolveCliArgsFromVSCodeExecutablePath,
+    type TestOptions,
+} from '@vscode/test-electron';
 import * as assert from 'assert';
 
 // Each directory under tests/ with a workspace is a suite, which runs the *.test.ts files in its
@@ -52,10 +58,13 @@ async function go() {
     const builtinExtensionsDir = resolve(testDataPath, 'empty-builtin-extensions');
     mkdirSync(builtinExtensionsDir, { recursive: true });
 
+    // Each run has its own user data directory, since VS Code runs one instance per directory, but they
+    // share the extension's global storage here, so the language server is downloaded once.
     const userDataDir = resolve(testDataPath, 'user-data');
-    mkdirSync(resolve(userDataDir, 'User'), { recursive: true });
+    const extensionStorage = resolve(userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension');
+    mkdirSync(extensionStorage, { recursive: true });
 
-    // Resolve and download VS Code once, rather than have runTests log the lookup for every suite.
+    // Resolve and download VS Code once, rather than for every run.
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
     const sharedSuites = suites.filter((suite) => !isolatedSuites.includes(suite));
     const sharedWorkspace = resolve(testDataPath, 'suites.code-workspace');
@@ -89,77 +98,130 @@ async function go() {
     assert.equal(result.status, 0);
     assert.match(result.stdout, /Extension 'smithy-vscode.vsix' was successfully installed./);
 
+    // The shared run goes first, on its own, since it downloads the language server, which the
+    // java-home and server-executable settings.ts copy. The isolated runs then run in parallel,
+    // slowest first, since the last one to finish sets the total time.
+    const slowSuites = ['server-version', 'server-executable', 'java-home'];
+    const startOrder = (suite: string) => (slowSuites.includes(suite) ? slowSuites.indexOf(suite) : slowSuites.length);
     const runs = [
+        { suites: sharedSuites, workspace: sharedWorkspace, settingsPath: undefined },
         ...suites
             .filter((suite) => isolatedSuites.includes(suite))
+            .sort((a, b) => startOrder(a) - startOrder(b))
             .map((suite) => ({
                 suites: [suite],
                 workspace: resolve(import.meta.dirname, suite, 'workspace'),
                 settingsPath: resolve(import.meta.dirname, suite, 'settings.ts'),
             })),
-        { suites: sharedSuites, workspace: sharedWorkspace, settingsPath: undefined },
-    ];
+    ].map((run, index) => ({
+        ...run,
+        // A short path, since VS Code's IPC socket is in it, and macOS limits socket paths to 103 characters.
+        userDataDir: resolve(testDataPath, 'runs', String(index)),
+    }));
 
-    for (const run of runs) {
-        // Load the settings only now, since they may depend on earlier runs, such as the language
-        // server they downloaded.
-        let settings: Record<string, unknown> = {};
-        let env = {};
+    const failures: string[] = [];
+    const launch = async (run: (typeof runs)[number]) => {
+        // Collect the run's output and print it when the run ends, so parallel runs don't interleave.
+        const output: [NodeJS.WritableStream, Buffer][] = [];
+        output.push([process.stdout, Buffer.from(`Running ${run.suites.join(', ')} in ${run.userDataDir}\n`)]);
 
-        if (run.settingsPath && existsSync(run.settingsPath)) {
-            const { default: getSettings, env: getEnv } = await import(pathToFileURL(run.settingsPath).href);
-            settings = await getSettings({ testDataPath, userDataDir });
-            env = getEnv?.({ testDataPath, userDataDir }) ?? {};
+        try {
+            const runStorage = resolve(run.userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension');
+            mkdirSync(resolve(runStorage, '..'), { recursive: true });
+            if (!existsSync(runStorage)) {
+                // A junction on Windows, which unlike a symbolic link doesn't need admin rights.
+                symlinkSync(extensionStorage, runStorage, 'junction');
+            }
+
+            // Load the settings only now, since they may depend on the shared run, such as the language
+            // server it downloaded.
+            let settings: Record<string, unknown> = {};
+            let env = {};
+
+            if (run.settingsPath && existsSync(run.settingsPath)) {
+                const { default: getSettings, env: getEnv } = await import(pathToFileURL(run.settingsPath).href);
+                settings = await getSettings({ testDataPath, userDataDir: run.userDataDir });
+                env = getEnv?.({ testDataPath, userDataDir: run.userDataDir }) ?? {};
+            }
+
+            writeFileSync(
+                resolve(run.userDataDir, 'User', 'settings.json'),
+                JSON.stringify({
+                    'chat.disableAIFeatures': true,
+                    ...settings,
+                })
+            );
+
+            const workspaceTrust = settings['security.workspace.trust.enabled'] === true;
+            await runVSCodeTests(output, {
+                vscodeExecutablePath,
+                // The empty built-in extensions folder has no JSON language, so smithy-build.json would
+                // open as plain text, and the client wouldn't sync it with the language server. This
+                // extension only declares the JSON language.
+                extensionDevelopmentPath: [
+                    // VS Code doesn't apply Restricted Mode to extensions under development.
+                    ...(workspaceTrust ? [] : [extensionDevelopmentPath]),
+                    resolve(import.meta.dirname, 'json-language-extension'),
+                ],
+                extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
+                extensionTestsEnv: {
+                    ...env,
+                    SUITE_DIRS: run.suites.map((suite) => resolve(import.meta.dirname, suite)).join(delimiter),
+                },
+                launchArgs: [
+                    run.workspace,
+                    // xvfb has no GPU, so Chromium otherwise logs GPU process init errors.
+                    '--disable-gpu',
+                    `--builtin-extensions-dir=${builtinExtensionsDir}`,
+                    `--user-data-dir=${run.userDataDir}`,
+                    `--extensions-dir=${workspaceTrust ? trustExtensionsDir : resolve(testDataPath, 'extensions')}`,
+                    ...(workspaceTrust ? [] : ['--disable-workspace-trust']),
+                    // VS Code logs its own info messages (startup, storage, accounts, extension host)
+                    // for every suite. Only show warnings and errors. This also hides extension host
+                    // stdout, so helper.ts writes the test report to stderr.
+                    '--log=warn',
+                    // The Smithy output channel isn't in the test output, so log it in full, including
+                    // LSP message traces. CI uploads the logs when the tests fail.
+                    '--log=smithy.smithy-vscode-extension:trace',
+                    // Keep test windows hidden so they don't take focus.
+                    ...(supportsHiddenWindow ? ['--hidden-window'] : []),
+                ],
+            });
+        } catch (err) {
+            output.push([process.stderr, Buffer.from(`${err}\n`)]);
+            failures.push(`${run.suites.join(', ')}: ${err}`);
         }
 
-        writeFileSync(
-            resolve(userDataDir, 'User', 'settings.json'),
-            JSON.stringify({
-                'chat.disableAIFeatures': true,
-                ...settings,
-            })
-        );
+        for (const [stream, chunk] of output) {
+            stream.write(chunk);
+        }
+    };
 
-        const workspaceTrust = settings['security.workspace.trust.enabled'] === true;
-        await (workspaceTrust ? runTestsWithWorkspaceTrust : runTests)({
-            vscodeExecutablePath,
-            // The empty built-in extensions folder has no JSON language, so smithy-build.json would
-            // open as plain text, and the client wouldn't sync it with the language server. This
-            // extension only declares the JSON language.
-            extensionDevelopmentPath: [
-                // VS Code doesn't apply Restricted Mode to extensions under development.
-                ...(workspaceTrust ? [] : [extensionDevelopmentPath]),
-                resolve(import.meta.dirname, 'json-language-extension'),
-            ],
-            extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
-            extensionTestsEnv: {
-                ...env,
-                SUITE_DIRS: run.suites.map((suite) => resolve(import.meta.dirname, suite)).join(delimiter),
-            },
-            launchArgs: [
-                run.workspace,
-                // xvfb has no GPU, so Chromium otherwise logs GPU process init errors.
-                '--disable-gpu',
-                `--builtin-extensions-dir=${builtinExtensionsDir}`,
-                `--user-data-dir=${userDataDir}`,
-                ...(workspaceTrust ? [`--extensions-dir=${trustExtensionsDir}`] : []),
-                // VS Code logs its own info messages (startup, storage, accounts, extension host)
-                // for every suite. Only show warnings and errors. This also hides extension host
-                // stdout, so helper.ts writes the test report to stderr.
-                '--log=warn',
-                // The Smithy output channel isn't in the test output, so log it in full, including
-                // LSP message traces. CI uploads the logs when the tests fail.
-                '--log=smithy.smithy-vscode-extension:trace',
-                // Keep test windows hidden so they don't take focus.
-                ...(supportsHiddenWindow ? ['--hidden-window'] : []),
-            ],
-        });
+    await launch(runs[0]);
+
+    // Each run starts VS Code and a language server, so more than 4 at a time only slow each other
+    // down. Set TEST_PARALLELISM=1 to run one at a time.
+    const parallelism = Number(process.env.TEST_PARALLELISM) || Math.min(availableParallelism(), 4);
+    const queue = runs.slice(1).values();
+    await Promise.all(
+        Array.from({ length: parallelism }, async () => {
+            for (const run of queue) {
+                await launch(run);
+            }
+        })
+    );
+
+    if (failures.length > 0) {
+        throw new Error(`${failures.length} of ${runs.length} runs failed:\n${failures.join('\n')}`);
     }
 }
 
-// Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust.
-// TODO: Use runTests once it can keep workspace trust enabled (microsoft/vscode-test#381).
-function runTestsWithWorkspaceTrust(options: Parameters<typeof runTests>[0]): void {
+// Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust,
+// which the caller adds unless the run needs workspace trust. Unlike runTests, it adds the output and
+// the "Exit code" line to `output`, so they print together.
+// TODO: Use runTests once it can keep workspace trust enabled (microsoft/vscode-test#381) and
+// print its "Exit code" line to its stdout option.
+async function runVSCodeTests(output: [NodeJS.WritableStream, Buffer][], options: TestOptions): Promise<void> {
     assert.ok(options.vscodeExecutablePath);
 
     const args = [
@@ -176,12 +238,14 @@ function runTestsWithWorkspaceTrust(options: Parameters<typeof runTests>[0]): vo
             .map((developmentPath) => `--extensionDevelopmentPath=${developmentPath}`),
     ];
 
-    const { status, signal } = spawnSync(options.vscodeExecutablePath, args, {
+    const child = spawn(options.vscodeExecutablePath, args, {
         env: { ...process.env, ...options.extensionTestsEnv },
-        stdio: 'inherit',
     });
+    child.stdout.on('data', (chunk: Buffer) => output.push([process.stdout, chunk]));
+    child.stderr.on('data', (chunk: Buffer) => output.push([process.stderr, chunk]));
+    const [status, signal] = await once(child, 'close');
 
-    console.log(`Exit code:   ${status ?? signal}`);
+    output.push([process.stdout, Buffer.from(`Exit code:   ${status ?? signal}\n`)]);
     if (status !== 0) {
         throw new Error(`VS Code exited with ${status ?? signal}`);
     }

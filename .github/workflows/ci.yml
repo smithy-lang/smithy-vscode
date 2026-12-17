@@ -170,7 +170,7 @@ jobs:
         with:
           name: test-logs-${{ matrix.os }}-${{ matrix.vscode-version }}
           path: |
-            .vscode-test/user-data/logs
+            .vscode-test/runs/*/logs
             .vscode-test/maven-repository
           include-hidden-files: true
           retention-days: 14
