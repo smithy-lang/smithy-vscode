@@ -53,11 +53,14 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
     // Registered before getServer, so the status bar item still works if the server can't be set up.
     context.subscriptions.push(vscode.commands.registerCommand('smithy.toggleVersionPolicy', toggleVersionPolicy));
 
+    // The client rejects requests once it stops or fails to start. While it's starting, requests wait for it.
+    const getClient = () =>
+        client?.state === lsp.State.Starting || client?.state === lsp.State.Running ? client : undefined;
     // Also registered before getServer, so they work once a version change starts the server.
-    const selectorHandler = new SelectorHandler(() => client);
+    const selectorHandler = new SelectorHandler(getClient);
 
     context.subscriptions.push(
-        vscode.workspace.registerTextDocumentContentProvider('smithyjar', new JarFileContentsProvider(() => client)),
+        vscode.workspace.registerTextDocumentContentProvider('smithyjar', new JarFileContentsProvider(getClient)),
         vscode.commands.registerCommand('smithy.runSelector', selectorHandler.run, selectorHandler),
         vscode.commands.registerCommand('smithy.clearSelector', selectorHandler.clear, selectorHandler),
         vscode.workspace.onDidChangeConfiguration((e) => {
