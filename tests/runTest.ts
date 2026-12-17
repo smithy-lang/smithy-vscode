@@ -3,6 +3,7 @@ import { once } from 'events';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
 import { availableParallelism, constants } from 'os';
 import { delimiter, resolve } from 'path';
+import { setTimeout } from 'timers/promises';
 import { pathToFileURL } from 'url';
 
 import {
@@ -306,7 +307,13 @@ async function runVSCodeTests(
     running.add(child);
     child.stdout.on('data', (chunk: Buffer) => write(process.stdout, chunk));
     child.stderr.on('data', (chunk: Buffer) => write(process.stderr, chunk));
-    const [status, signal] = await once(child, 'close').finally(() => running.delete(child));
+    const [status, signal] = await once(child, 'exit').finally(() => running.delete(child));
+
+    // Wait for the rest of the output, but not for long, since VS Code's helper processes can keep its
+    // pipes open after it exits, such as on Windows.
+    await Promise.race([once(child, 'close'), setTimeout(2000)]);
+    child.stdout.destroy();
+    child.stderr.destroy();
 
     write(process.stdout, Buffer.from(`Exit code:   ${status ?? signal}\n`));
     if (status !== 0) {
