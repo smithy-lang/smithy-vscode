@@ -19,8 +19,8 @@ suite('server-version', function () {
     // The version settings.ts pinned, which is older than latest.release. The extension installs it
     // when it activates.
     let installedVersion: string;
-    // The newest version, which the unsupported version prompt picks. Later tests assume
-    // latest.release resolves to it, which fails if GitHub marks an older release as latest.
+    // The version latest.release resolves to, which the first test records. Later tests assume
+    // it's the newest version, which fails if GitHub marks an older release as latest.
     let newestVersion: string | undefined;
 
     let restarts: ReturnType<typeof trackServerRestarts>;
@@ -29,6 +29,22 @@ suite('server-version', function () {
         vscode.workspace
             .getConfiguration('smithy')
             .update('server.version', version, vscode.ConfigurationTarget.Global);
+
+    const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
+
+    const feedOf = (tags: string[]) =>
+        `<feed xmlns="http://www.w3.org/2005/Atom">${tags
+            .map((tag) => `<entry><id>tag:github.com,2008:Repository/318516123/${tag}</id></entry>`)
+            .join('')}</feed>`;
+
+    // Answers requests for the releases feed with `respond`, and passes other requests through.
+    // Restored automatically when the test finishes.
+    const stubReleasesFeed = (t: TestContext, respond: () => Promise<Response>) => {
+        const fetch = globalThis.fetch;
+        t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
+            input.toString() === releasesFeedUrl ? respond() : fetch(input, init)
+        );
+    };
 
     before(async () => {
         installedVersion = vscode.workspace.getConfiguration('smithy').get<string>('server.version')!;
@@ -41,8 +57,19 @@ suite('server-version', function () {
 
     after(() => restarts?.dispose());
 
-    test('Should restart the server when changed to latest.release', async () => {
+    test('Should restart the server when changed to latest.release', async (t) => {
         const since = restarts.stops;
+
+        // Restored automatically when the test finishes.
+        const fetch = globalThis.fetch;
+        t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+            const response = await fetch(input, init);
+            if (input.toString().endsWith('/releases/latest/download/VERSION') && response.ok) {
+                newestVersion = (await response.clone().text()).trim();
+            }
+            return response;
+        });
+
         await setVersion(LATEST_RELEASE);
         await restarts.waitForRestarts(since, 1, LATEST_RELEASE_TIMEOUT_MS);
     });
@@ -86,11 +113,14 @@ suite('server-version', function () {
         let picked: string | undefined;
         t.mock.method(vscode.window, 'showQuickPick', async (items: readonly string[]) => (picked = items[0]));
 
+        // The server runs installedVersion, so picking the newest version restarts it.
+        assert.ok(newestVersion, 'the first test should record the version latest.release resolves to');
+        stubReleasesFeed(t, async () => new Response(feedOf([installedVersion, newestVersion!])));
+
         await setVersion('0.2');
         await restarts.waitForRestarts(since, 1);
-        assert.ok(picked);
-        assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), picked);
-        newestVersion = picked;
+        assert.equal(picked, newestVersion);
+        assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), newestVersion);
     });
 
     test("Should keep the server running when the version can't be downloaded", async () => {
@@ -123,22 +153,7 @@ suite('server-version', function () {
 
     // Each test opens the picker from latest.release and leaves it there.
     suite('Version picker', () => {
-        const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
         const getVersion = () => vscode.workspace.getConfiguration('smithy').get('server.version');
-
-        const feedOf = (tags: string[]) =>
-            `<feed xmlns="http://www.w3.org/2005/Atom">${tags
-                .map((tag) => `<entry><id>tag:github.com,2008:Repository/318516123/${tag}</id></entry>`)
-                .join('')}</feed>`;
-
-        // Answers requests for the releases feed with `respond`, and passes other requests through.
-        // Restored automatically when the test finishes.
-        const stubReleasesFeed = (t: TestContext, respond: () => Promise<Response>) => {
-            const fetch = globalThis.fetch;
-            t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
-                input.toString() === releasesFeedUrl ? respond() : fetch(input, init)
-            );
-        };
 
         test("Should list versions newest first, leaving out versions below 0.8.0 and tags that aren't versions", async (t) => {
             const tags = ['0.9.0', '0.7.0', 'v0.9.1', '0.10.0', '0.9.1-rc.1', '0.8.0', '0.9', '0.2.4'];
