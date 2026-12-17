@@ -238,11 +238,17 @@ async function go() {
         }
     };
 
+    // Each run starts VS Code and a language server, so more than 4 at a time only slow each other
+    // down. Set TEST_PARALLELISM=1 to run one at a time. Unset or empty uses the default.
+    const parallelism = process.env.TEST_PARALLELISM
+        ? Number(process.env.TEST_PARALLELISM)
+        : Math.min(availableParallelism(), 4);
+    if (!Number.isInteger(parallelism) || parallelism < 1) {
+        throw new Error(`TEST_PARALLELISM must be a positive integer, not '${process.env.TEST_PARALLELISM}'`);
+    }
+
     await launch(runs[0]);
 
-    // Each run starts VS Code and a language server, so more than 4 at a time only slow each other
-    // down. Set TEST_PARALLELISM=1 to run one at a time.
-    const parallelism = Number(process.env.TEST_PARALLELISM) || Math.min(availableParallelism(), 4);
     const queue = runs.slice(1).values();
     await Promise.all(
         Array.from({ length: parallelism }, async () => {
