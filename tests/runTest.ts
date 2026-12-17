@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'child_process';
+import { type ChildProcess, spawn, spawnSync } from 'child_process';
 import { once } from 'events';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
 import { availableParallelism, constants } from 'os';
@@ -130,6 +130,11 @@ async function go() {
 
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.once(signal, () => {
+            // Ctrl+C also signals VS Code, but a CI cancel may signal only this process.
+            for (const child of running) {
+                stopVSCode(child);
+            }
+
             for (const output of inProgress) {
                 print(output);
                 process.stderr.write(`Interrupted by ${signal}\n`);
@@ -250,6 +255,18 @@ async function go() {
     }
 }
 
+// The VS Code processes that runVSCodeTests started and that are still running.
+const running = new Set<ChildProcess>();
+
+// Stops VS Code and the processes it started. On Windows, kill() would end only Code.exe.
+function stopVSCode(child: ChildProcess): void {
+    if (process.platform === 'win32') {
+        spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
+    } else {
+        child.kill('SIGTERM');
+    }
+}
+
 // Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust,
 // which the caller adds unless the run needs workspace trust. Unlike runTests, it passes the output and
 // the "Exit code" line to `write`, so they print together.
@@ -278,9 +295,10 @@ async function runVSCodeTests(
     const child = spawn(options.vscodeExecutablePath, args, {
         env: { ...process.env, ...options.extensionTestsEnv },
     });
+    running.add(child);
     child.stdout.on('data', (chunk: Buffer) => write(process.stdout, chunk));
     child.stderr.on('data', (chunk: Buffer) => write(process.stderr, chunk));
-    const [status, signal] = await once(child, 'close');
+    const [status, signal] = await once(child, 'close').finally(() => running.delete(child));
 
     write(process.stdout, Buffer.from(`Exit code:   ${status ?? signal}\n`));
     if (status !== 0) {
