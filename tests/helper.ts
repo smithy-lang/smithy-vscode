@@ -74,6 +74,10 @@ export async function waitForPublishedDiagnostics(uri: Uri): Promise<void> {
 // Shorter than the default timeout, since the language server is already installed.
 export const RESTART_TIMEOUT_MS = 30_000;
 
+// For a restart that resolves latest.release. Longer than the extension's 30-second timeout for
+// that lookup, so the installed version it falls back to has time to start.
+export const LATEST_RELEASE_TIMEOUT_MS = 60_000;
+
 // Counts language server stops through the diagnostics for `uri`, which must already be published.
 // The client clears its diagnostics when the server stops, and the new server publishes them again
 // once it starts.
@@ -111,12 +115,8 @@ export function trackServerRestarts(uri: Uri) {
 
         // Waits until the server has stopped `count` times since `stops` was `since`, and the last
         // server has started.
-        async waitForRestarts(since: number, count: number) {
-            await waitFor(
-                `${count} language server restart(s)`,
-                () => stops >= since + count && published,
-                RESTART_TIMEOUT_MS
-            );
+        async waitForRestarts(since: number, count: number, timeoutMs = RESTART_TIMEOUT_MS) {
+            await waitFor(`${count} language server restart(s)`, () => stops >= since + count && published, timeoutMs);
             assert.equal(stops, since + count);
         },
 
