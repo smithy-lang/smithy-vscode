@@ -265,11 +265,13 @@ function updateVersionStatusBarItem(): void {
         ? client.initializeResult?.serverInfo?.version ?? runningServer?.version
         : undefined;
     const versionSuffix = runningVersion ? ` v${runningVersion}` : '';
-    const executable = runningServer?.executable;
+    const executable = runningServer ? runningServer.executable : config.getServerExecutable();
 
     if (executable) {
         item.text = `$(gear) Smithy LS${versionSuffix} (executable)`;
-        item.tooltip = `Smithy Language Server: running${versionSuffix} from smithy.server.executable (${executable}).`;
+        item.tooltip = runningVersion
+            ? `Smithy Language Server: running v${runningVersion} from smithy.server.executable (${executable}).`
+            : `Smithy Language Server: using smithy.server.executable (${executable}).`;
         return;
     }
 
