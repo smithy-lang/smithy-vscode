@@ -4,7 +4,7 @@ import { access, chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } f
 import { basename, join } from 'path';
 import { pipeline } from 'stream/promises';
 import StreamZip from 'node-stream-zip';
-import { logger } from './logger';
+import { logger } from './logger.ts';
 
 const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
 

@@ -22,7 +22,8 @@
         "Programming Languages",
         "Snippets"
     ],
-    "main": "./out/src/extension",
+    "type": "module",
+    "main": "./out/src/extension.cjs",
     "preview": true,
     "capabilities": {
         "untrustedWorkspaces": {

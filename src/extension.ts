@@ -4,15 +4,15 @@ import { basename, delimiter, join, resolve } from 'path';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
-import * as config from './config';
-import JarFileContentsProvider from './jar-file-contents';
-import SelectorHandler from './selector';
+import * as config from './config.ts';
+import JarFileContentsProvider from './jar-file-contents.ts';
+import SelectorHandler from './selector.ts';
 import downloadLanguageServerIfRequired, {
     compareVersions,
     isSupportedVersion,
     MINIMUM_VERSION,
-} from './download-language-server';
-import { logger } from './logger';
+} from './download-language-server.ts';
+import { logger } from './logger.ts';
 
 let client: lsp.LanguageClient | undefined;
 

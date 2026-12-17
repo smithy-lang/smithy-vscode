@@ -10,7 +10,7 @@ export default defineConfig({
     transform: { target: 'node22' },
     output: {
         // Matches "main" in package.json.
-        file: 'out/src/extension.js',
+        file: 'out/src/extension.cjs',
         format: 'cjs',
         minify: true,
         // Emit the .map file without a sourceMappingURL comment in the bundle.
