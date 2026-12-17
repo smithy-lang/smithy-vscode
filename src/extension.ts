@@ -250,7 +250,7 @@ function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
     // Update status bar when configuration changes
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
-            if (e.affectsConfiguration('smithy.server.version')) {
+            if (e.affectsConfiguration('smithy.server.version') || e.affectsConfiguration('smithy.server.executable')) {
                 updateVersionStatusBarItem();
             }
         })
