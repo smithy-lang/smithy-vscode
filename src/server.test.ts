@@ -5,6 +5,8 @@ import {
     executableCommand,
     findExecutableProblem,
     javaExecutablePath,
+    launchOf,
+    restartVersion,
     type Environment,
 } from './server.ts';
 
@@ -156,5 +158,35 @@ suite('downloadedServerCommand', () => {
             command: 'C:\\jdk\\bin\\java.exe',
             args: ['-cp', installedOnWindows.classpath, 'software.amazon.smithy.lsp.Main'],
         });
+    });
+});
+
+suite('launchOf', () => {
+    const java = {
+        command: '/opt/jdk/bin/java',
+        args: ['-cp', '/storage/0.9.0/lib/*', 'software.amazon.smithy.lsp.Main'],
+    };
+    const options = { 'diagnostics.minimumSeverity': 'WARNING' };
+
+    test('Should be the same for the same command, args, and initialization options in new objects', () => {
+        assert.equal(launchOf({ ...java, args: [...java.args] }, { ...options }), launchOf(java, options));
+    });
+
+    test('Should differ when the initialization options differ', () => {
+        assert.notEqual(launchOf(java, { 'diagnostics.minimumSeverity': 'ERROR' }), launchOf(java, options));
+    });
+});
+
+suite('restartVersion', () => {
+    test('Should use the configured version when smithy.server.version changed', () => {
+        assert.equal(restartVersion(['smithy.server.version'], 'latest.release', '0.9.0'), 'latest.release');
+    });
+
+    test("Should keep the running server's version when other settings changed", () => {
+        assert.equal(restartVersion(['smithy.server.javaHome'], 'latest.release', '0.9.0'), '0.9.0');
+    });
+
+    test("Should use the configured version when the running server's version is unknown", () => {
+        assert.equal(restartVersion(['smithy.server.executable'], 'latest.release', undefined), 'latest.release');
     });
 });

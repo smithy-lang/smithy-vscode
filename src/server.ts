@@ -137,3 +137,21 @@ export function downloadedServerCommand(
 
     return { command: launchScript };
 }
+
+// Identifies what starting `server` with `initializationOptions` launches: its command, args, and
+// initialization options. For a downloaded server, the command or args include the version, and the
+// command is the smithy.server.javaHome Java path if that's set.
+export function launchOf(server: Executable, initializationOptions: object): string {
+    return JSON.stringify([server.command, server.args, initializationOptions]);
+}
+
+// The version to restart the server with after the `changed` settings change: `configuredVersion`
+// (smithy.server.version) if it changed, and otherwise `runningVersion`, the running server's
+// version if the extension downloaded it, so latest.release isn't resolved again.
+export function restartVersion(
+    changed: string[],
+    configuredVersion: string,
+    runningVersion: string | undefined
+): string {
+    return changed.includes('smithy.server.version') ? configuredVersion : runningVersion ?? configuredVersion;
+}
