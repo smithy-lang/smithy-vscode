@@ -156,7 +156,7 @@
         "typecheck": "tsc -p ./",
         "check": "npm run format-check && npm run test-grammar && npm run typecheck",
         "test-unit": "node --test src/*.test.ts",
-        "test-extension": "npm run package && node ./tests/runTest.ts",
+        "test-extension": "npm run package && node --test-reporter=spec ./tests/runTest.ts",
         "test": "npm run check && npm run test-unit && npm run test-extension"
     },
     "devDependencies": {
