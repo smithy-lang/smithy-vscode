@@ -1,6 +1,6 @@
 import type { Uri } from 'vscode';
 import * as assert from 'assert';
-import { globSync } from 'fs';
+import { globSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
 import { delimiter, resolve } from 'path';
 import { run as runNodeTests } from 'node:test';
@@ -69,6 +69,21 @@ export async function waitForPublishedDiagnostics(uri: Uri): Promise<void> {
     await waitFor(`diagnostics to be published for ${uri.fsPath}`, () =>
         vscode.languages.getDiagnostics().some(([published]) => published.toString() === uri.toString())
     );
+}
+
+// Reads the Smithy output channel's log file for this VS Code instance. VS Code writes each session's logs
+// to a new timestamped directory under the user data directory (USER_DATA_DIR), so this reads the newest.
+// VS Code writes to the file asynchronously, so wait for an expected line with waitFor.
+export function readSmithyLog(): string {
+    const logs = globSync('logs/*/window1/exthost/smithy.smithy-vscode-extension/Smithy.log', {
+        cwd: process.env.USER_DATA_DIR!,
+    });
+    const newest = logs.sort().at(-1);
+    if (!newest) {
+        throw new Error(`No Smithy.log under ${process.env.USER_DATA_DIR}`);
+    }
+
+    return readFileSync(resolve(process.env.USER_DATA_DIR!, newest), 'utf-8');
 }
 
 // Shorter than the default timeout, since the language server is already installed.

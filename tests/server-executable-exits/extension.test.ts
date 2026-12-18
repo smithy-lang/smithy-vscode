@@ -2,7 +2,7 @@ import { suite, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import * as assert from 'assert';
 import { readFileSync } from 'fs';
-import { getDocUri, vscode } from '../helper.ts';
+import { getDocUri, readSmithyLog, RESTART_TIMEOUT_MS, vscode, waitFor } from '../helper.ts';
 
 suite('server-executable-exits', function () {
     test('Should not restart the server when it exits while starting', async () => {
@@ -15,6 +15,14 @@ suite('server-executable-exits', function () {
         await setTimeout(3000);
         const starts = readFileSync(process.env.SERVER_STARTS_FILE!, 'utf-8').split('\n').filter(Boolean);
         assert.equal(starts.length, 1);
+    });
+
+    test('Should log the output of a server that exits while starting', async () => {
+        await waitFor(
+            'the server output in the Smithy log',
+            () => readSmithyLog().includes('exited with code 1 while starting. Output: ERROR: exiting for the test'),
+            RESTART_TIMEOUT_MS
+        );
     });
 
     test("Run Selector shows an error when the language server isn't running", async (t) => {

@@ -2,7 +2,8 @@ import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 
 // Points smithy.server.executable at a script that exits right away, so the language server fails to start.
-// The script appends a line to the file in SERVER_STARTS_FILE each time it runs.
+// The script appends a line to the file in SERVER_STARTS_FILE each time it runs, and writes an error
+// to stdout, as the language server's launch scripts do when they can't start it.
 export default function settings({ testDataPath }: { testDataPath: string }) {
     mkdirSync(installDir(testDataPath), { recursive: true });
     const startsFile = startsFilePath(testDataPath);
@@ -11,8 +12,8 @@ export default function settings({ testDataPath }: { testDataPath: string }) {
     const executable = resolve(installDir(testDataPath), process.platform === 'win32' ? 'exit.bat' : 'exit');
     const script =
         process.platform === 'win32'
-            ? `@echo started>>"${startsFile}"\r\n@exit /b 1\r\n`
-            : `#!/bin/sh\necho started >> '${startsFile}'\nexit 1\n`;
+            ? `@echo started>>"${startsFile}"\r\n@echo ERROR: exiting for the test\r\n@exit /b 1\r\n`
+            : `#!/bin/sh\necho started >> '${startsFile}'\necho 'ERROR: exiting for the test'\nexit 1\n`;
     writeFileSync(executable, script, { mode: 0o755 });
 
     return { 'smithy.server.executable': executable };
