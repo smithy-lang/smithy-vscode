@@ -1,0 +1,322 @@
+import { suite, test, type TestContext } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as assert from 'assert';
+import downloadLanguageServerIfRequired, {
+    newestInstalledVersion,
+    parseChecksums,
+    platformName,
+    pruneInstalls,
+} from './download-language-server.ts';
+
+const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const logger = { info: () => {}, warn: () => {} };
+const asset = `smithy-language-server-${platformName(process.platform, process.arch)}.zip`;
+const launchScriptName = process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server';
+
+// A release zip with bin/smithy-language-server (mode 755), bin/smithy-language-server.bat, and
+// lib/smithy-language-server.jar (both mode 644).
+const zip = await readFile(join(import.meta.dirname, 'fixtures', 'smithy-language-server.zip'));
+const zipSha256 = createHash('sha256').update(zip).digest('hex');
+
+// Returns a new directory for global storage, deleted when the test finishes.
+async function storageDir(t: TestContext): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'smithy-vscode-'));
+    // maxRetries, because pruning isn't awaited and may still be reading the directory.
+    t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+    return dir;
+}
+
+// Creates an installed `version` under `installRoot`.
+async function install(installRoot: string, version: string): Promise<string> {
+    const installDir = join(installRoot, version);
+    await mkdir(join(installDir, 'bin'), { recursive: true });
+    await writeFile(join(installDir, 'bin', launchScriptName), '');
+    return installDir;
+}
+
+// Answers fetch requests for `${RELEASES_URL}/<path>` with `routes[path]`, and others with a 404.
+// Returns the mock, which is restored automatically when the test finishes.
+function stubReleases(t: TestContext, routes: Record<string, () => Response | Promise<Response>>) {
+    return t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+        const url = input.toString();
+        const route = url.startsWith(`${RELEASES_URL}/`) ? routes[url.slice(RELEASES_URL.length + 1)] : undefined;
+        return route ? route() : new Response('Not Found', { status: 404, statusText: 'Not Found' });
+    });
+}
+
+// Routes that serve the fixture zip as release `version`.
+function release(version: string, sha256 = zipSha256): Record<string, () => Response> {
+    return {
+        [`download/${version}/checksums_sha256.txt`]: () => new Response(`${sha256}  ${asset}\n`),
+        [`download/${version}/${asset}`]: () => new Response(zip),
+    };
+}
+
+// A pid that no process uses.
+function exitedPid(): number {
+    return spawnSync(process.execPath, ['-e', '']).pid!;
+}
+
+suite('platformName', () => {
+    test('Should name the zip for each supported platform', () => {
+        assert.equal(platformName('darwin', 'arm64'), 'darwin-aarch64');
+        assert.equal(platformName('darwin', 'x64'), 'darwin-x86_64');
+        assert.equal(platformName('linux', 'arm64'), 'linux-aarch64');
+        assert.equal(platformName('linux', 'x64'), 'linux-x86_64');
+        assert.equal(platformName('win32', 'x64'), 'windows-x86_64');
+        assert.equal(platformName('win32', 'arm64'), 'windows-x86_64');
+    });
+
+    test('Should throw for unsupported platforms', () => {
+        assert.throws(() => platformName('linux', 'ia32'), /isn't available for linux-ia32/);
+        assert.throws(() => platformName('freebsd', 'x64'), /isn't available for freebsd-x64/);
+    });
+});
+
+suite('parseChecksums', () => {
+    test('Should parse sha256sum lines', () => {
+        const a = 'a'.repeat(64);
+        const b = 'b'.repeat(64);
+        const checksums = parseChecksums(`${a}  first.zip\n${b} *second.zip\r\nnot a checksum\n`);
+
+        assert.deepEqual(
+            checksums,
+            new Map([
+                ['first.zip', a],
+                ['second.zip', b],
+            ])
+        );
+    });
+});
+
+suite('downloadLanguageServerIfRequired', () => {
+    test('Should install a pinned version', async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, release('0.9.0'));
+
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+
+        const installDir = join(storage, 'language-server', '0.9.0');
+        assert.equal(server.version, '0.9.0');
+        assert.equal(server.launchScript, join(installDir, 'bin', launchScriptName));
+        assert.equal(server.classpath, join(installDir, 'lib', '*'));
+        assert.equal(await readFile(join(installDir, 'lib', 'smithy-language-server.jar'), 'utf8'), 'jar\n');
+    });
+
+    test('Should restore execute permissions', { skip: process.platform === 'win32' }, async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, release('0.9.0'));
+
+        const { launchScript } = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+
+        const libDir = join(storage, 'language-server', '0.9.0', 'lib');
+        assert.equal((await stat(launchScript)).mode & 0o777, 0o755);
+        assert.equal((await stat(join(libDir, 'smithy-language-server.jar'))).mode & 0o111, 0);
+    });
+
+    test('Should install the version that VERSION names for latest.release', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        stubReleases(t, { 'latest/download/VERSION': () => new Response('0.10.0\n'), ...release('0.10.0') });
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+
+        assert.equal(server.version, '0.10.0');
+    });
+
+    test('Should use an installed pinned version without fetching', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        const fetch = stubReleases(t, {});
+
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+
+        assert.equal(server.version, '0.9.0');
+        assert.equal(fetch.mock.callCount(), 0);
+    });
+
+    test('Should fetch only VERSION for latest.release when that version is installed', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        const fetch = stubReleases(t, { 'latest/download/VERSION': () => new Response('0.9.0\n') });
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+
+        assert.equal(server.version, '0.9.0');
+        assert.deepEqual(
+            fetch.mock.calls.map((call) => call.arguments[0].toString()),
+            [`${RELEASES_URL}/latest/download/VERSION`]
+        );
+    });
+
+    test('Should throw and leave no install directory on a checksum mismatch', async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, release('0.9.0', 'f'.repeat(64)));
+
+        await assert.rejects(
+            downloadLanguageServerIfRequired(storage, '0.9.0', logger),
+            new RegExp(`Checksum mismatch for ${asset}`)
+        );
+
+        assert.deepEqual(await readdir(join(storage, 'language-server')), []);
+    });
+
+    test('Should throw when the release has no zip for this platform', async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, {
+            'download/0.9.0/checksums_sha256.txt': () =>
+                new Response(`${zipSha256}  smithy-language-server-other.zip\n`),
+        });
+
+        await assert.rejects(
+            downloadLanguageServerIfRequired(storage, '0.9.0', logger),
+            /smithy-language-server 0.9.0 has no release zip for this platform/
+        );
+
+        assert.deepEqual(await readdir(join(storage, 'language-server')), []);
+    });
+
+    test('Should throw for a pinned version that responds with 404, even if another version is installed', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        stubReleases(t, {});
+
+        await assert.rejects(
+            downloadLanguageServerIfRequired(storage, '0.99.0', logger),
+            new RegExp(`${RELEASES_URL}/download/0.99.0/checksums_sha256.txt responded with 404`)
+        );
+
+        assert.deepEqual(await readdir(join(storage, 'language-server')), ['0.9.0']);
+    });
+
+    test("Should use the newest installed version for latest.release when VERSION can't be fetched", async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+
+        assert.equal(server.version, '0.9.0');
+    });
+
+    test('Should use the newest installed version for latest.release when the zip download fails', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.9.0');
+        stubReleases(t, {
+            'latest/download/VERSION': () => new Response('0.10.0\n'),
+            ...release('0.10.0'),
+            [`download/0.10.0/${asset}`]: () => new Response('', { status: 500 }),
+        });
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+
+        assert.equal(server.version, '0.9.0');
+        assert.deepEqual(await readdir(join(storage, 'language-server')), ['0.9.0']);
+    });
+
+    test('Should throw for latest.release when nothing is installed and VERSION fails', async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
+
+        await assert.rejects(downloadLanguageServerIfRequired(storage, 'latest.release', logger), /responded with 500/);
+    });
+
+    test('Should use the version that another window finished downloading first', async (t) => {
+        const storage = await storageDir(t);
+        const installRoot = join(storage, 'language-server');
+        stubReleases(t, {
+            ...release('0.9.0'),
+            [`download/0.9.0/${asset}`]: async () => {
+                const installDir = await install(installRoot, '0.9.0');
+                await writeFile(join(installDir, 'other-window'), '');
+                return new Response(zip);
+            },
+        });
+
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+
+        assert.equal(server.version, '0.9.0');
+        assert.ok((await readdir(join(installRoot, '0.9.0'))).includes('other-window'));
+        assert.deepEqual(await readdir(installRoot), ['0.9.0']);
+    });
+});
+
+suite('newestInstalledVersion', () => {
+    test('Should return the newest version that has a launch script', async (t) => {
+        const installRoot = join(await storageDir(t), 'language-server');
+        await install(installRoot, '0.9.0');
+        await install(installRoot, '0.10.0');
+        await mkdir(join(installRoot, '0.11.0'));
+        await mkdir(join(installRoot, '.download-abc'));
+
+        assert.equal(await newestInstalledVersion(installRoot), '0.10.0');
+    });
+
+    test('Should ignore versions older than the minimum', async (t) => {
+        const installRoot = join(await storageDir(t), 'language-server');
+        await install(installRoot, '0.7.0');
+
+        assert.equal(await newestInstalledVersion(installRoot), undefined);
+    });
+
+    test("Should return undefined when the install directory doesn't exist", async (t) => {
+        assert.equal(await newestInstalledVersion(join(await storageDir(t), 'language-server')), undefined);
+    });
+});
+
+suite('pruneInstalls', () => {
+    // Creates an installed `version` that window `pid` last started `ageMs` ago.
+    async function installUsedBy(installRoot: string, version: string, pid: number, ageMs: number) {
+        const marker = join(await install(installRoot, version), `.in-use-${pid}`);
+        await writeFile(marker, '');
+        const time = new Date(Date.now() - ageMs);
+        await utimes(marker, time, time);
+    }
+
+    // Creates directory `name` under `installRoot`, last modified `ageMs` ago.
+    async function dirOfAge(installRoot: string, name: string, ageMs: number) {
+        const dir = join(installRoot, name);
+        await mkdir(dir);
+        const time = new Date(Date.now() - ageMs);
+        await utimes(dir, time, time);
+    }
+
+    test('Should keep versions that a running window uses or that started in the last 30 days', async (t) => {
+        const installRoot = join(await storageDir(t), 'language-server');
+        await install(installRoot, '0.10.0');
+        await installUsedBy(installRoot, '0.8.0', process.pid, 60 * DAY_MS);
+        await installUsedBy(installRoot, '0.9.0', exitedPid(), 29 * DAY_MS);
+
+        await pruneInstalls(installRoot, '0.10.0', logger);
+
+        assert.deepEqual((await readdir(installRoot)).sort(), ['0.10.0', '0.8.0', '0.9.0']);
+    });
+
+    test('Should delete versions that no window started in the last 30 days', async (t) => {
+        const installRoot = join(await storageDir(t), 'language-server');
+        await install(installRoot, '0.10.0');
+        await installUsedBy(installRoot, '0.9.0', exitedPid(), 31 * DAY_MS);
+
+        await pruneInstalls(installRoot, '0.10.0', logger);
+
+        assert.deepEqual(await readdir(installRoot), ['0.10.0']);
+    });
+
+    test('Should delete .download-* directories older than a day and .delete-* directories', async (t) => {
+        const installRoot = join(await storageDir(t), 'language-server');
+        await install(installRoot, '0.10.0');
+        await dirOfAge(installRoot, '.download-old', 2 * DAY_MS);
+        await dirOfAge(installRoot, '.download-new', 0);
+        await dirOfAge(installRoot, '.delete-old', 0);
+
+        await pruneInstalls(installRoot, '0.10.0', logger);
+
+        assert.deepEqual((await readdir(installRoot)).sort(), ['.download-new', '0.10.0']);
+    });
+});

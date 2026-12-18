@@ -155,8 +155,9 @@
         "test-grammar": "npx textmate-grammar-test -g syntaxes/smithy.tmLanguage.json 'tests/grammar/*'",
         "typecheck": "tsc -p ./",
         "check": "npm run format-check && npm run test-grammar && npm run typecheck",
+        "test-unit": "node --test src/*.test.ts",
         "test-extension": "npm run package && node ./tests/runTest.ts",
-        "test": "npm run check && npm run test-extension"
+        "test": "npm run check && npm run test-unit && npm run test-extension"
     },
     "devDependencies": {
         "@tsconfig/node22": "^22.0.6",
