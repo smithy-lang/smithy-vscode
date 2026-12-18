@@ -1,6 +1,5 @@
 import { DOMParser } from '@xmldom/xmldom';
-import { accessSync, constants, existsSync, statSync } from 'fs';
-import { basename, delimiter, resolve } from 'path';
+import { existsSync } from 'fs';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
@@ -13,7 +12,13 @@ import downloadLanguageServerIfRequired, {
     MINIMUM_VERSION,
 } from './download-language-server.ts';
 import { logger } from './logger.ts';
-import { downloadedServerCommand, executableCommand, hostEnvironment, javaExecutablePath } from './server.ts';
+import {
+    downloadedServerCommand,
+    executableCommand,
+    findExecutableProblem,
+    hostEnvironment,
+    javaExecutablePath,
+} from './server.ts';
 import { getVersionStatus } from './status-bar.ts';
 
 let client: lsp.LanguageClient | undefined;
@@ -316,16 +321,21 @@ async function getServer(
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
 
+        // The client runs the server in the first workspace folder.
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        const cwd = folder?.uri.scheme === 'file' ? folder.uri.fsPath : process.cwd();
+        const environment = hostEnvironment();
+
         // Check before the running server, if any, is stopped. Otherwise the client only fails to spawn
         // the executable after that.
-        const problem = findExecutableProblem(serverExecutable);
+        const problem = findExecutableProblem(serverExecutable, cwd, environment);
         if (problem) {
             const message = `smithy.server.executable is set to ${serverExecutable}, but it ${problem}.`;
             vscode.window.showErrorMessage(message);
             throw new ShownError(message);
         }
 
-        return { server: executableCommand(serverExecutable, hostEnvironment()) };
+        return { server: executableCommand(serverExecutable, environment) };
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
@@ -353,75 +363,6 @@ async function getServer(
     }
 
     return { server: downloadedServerCommand({ launchScript, classpath }, javaExecutable, process.platform), version };
-}
-
-// Why `executable`, a path or a name on PATH, can't be found as an executable file, or undefined if it
-// can. On Windows, it may also omit .com or .exe. Only checks execute permission, so the client still
-// reports other reasons it can't spawn the executable.
-function findExecutableProblem(executable: string): string | undefined {
-    // The client runs the server in the first workspace folder.
-    const folder = vscode.workspace.workspaceFolders?.[0];
-    const cwd = folder?.uri.scheme === 'file' ? folder.uri.fsPath : process.cwd();
-
-    const win32 = process.platform === 'win32';
-    // Windows also looks for a name in the current directory, and strips quotes from PATH entries.
-    const dirs =
-        basename(executable) === executable
-            ? [
-                  ...(win32 ? [''] : []),
-                  ...(process.env.PATH ?? '')
-                      .split(delimiter)
-                      .map((dir) => (win32 ? dir.replace(/^["']|["']$/g, '') : dir)),
-              ]
-            : [''];
-    // Like spawn on Windows, which ignores PATHEXT: it runs a name as given only if it has an
-    // extension, and otherwise tries .com and .exe.
-    const hasExtension = basename(executable).slice(0, -1).includes('.');
-    const extensions = win32 ? [...(hasExtension ? [''] : []), '.com', '.exe'] : [''];
-
-    if (dirs.some((dir) => extensions.some((extension) => isExecutable(resolve(cwd, dir, executable + extension))))) {
-        return undefined;
-    }
-    if (basename(executable) === executable) {
-        const found = dirs.some((dir) =>
-            extensions.some((extension) => isFile(resolve(cwd, dir, executable + extension)))
-        );
-        return found ? "isn't executable" : "isn't on PATH";
-    }
-    if (isDirectory(resolve(cwd, executable))) {
-        return 'is a directory';
-    }
-    return existsSync(resolve(cwd, executable)) ? "isn't executable" : "doesn't exist";
-}
-
-// Whether `path` is a file that the user can run. Like spawn, which skips files without execute
-// permission when it searches PATH. Windows has no execute permission.
-function isExecutable(path: string): boolean {
-    try {
-        if (process.platform !== 'win32') {
-            accessSync(path, constants.X_OK);
-        }
-    } catch {
-        return false;
-    }
-    return isFile(path);
-}
-
-function isFile(path: string): boolean {
-    try {
-        return statSync(path).isFile();
-    } catch {
-        // For example, it doesn't exist, or a PATH directory can't be read.
-        return false;
-    }
-}
-
-function isDirectory(path: string): boolean {
-    try {
-        return statSync(path).isDirectory();
-    } catch {
-        return false;
-    }
 }
 
 async function promptUnsupportedVersion(version: string): Promise<void> {

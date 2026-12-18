@@ -1,10 +1,26 @@
 import { suite, test } from 'node:test';
 import * as assert from 'assert';
-import { downloadedServerCommand, executableCommand, javaExecutablePath, type Environment } from './server.ts';
+import {
+    downloadedServerCommand,
+    executableCommand,
+    findExecutableProblem,
+    javaExecutablePath,
+    type Environment,
+} from './server.ts';
 
-// An environment on `platform` whose only files are `files`.
-function environment(platform: NodeJS.Platform, PATH: string, files: string[] = []): Environment {
-    return { platform, PATH, exists: (path) => files.includes(path) };
+type Entry = 'executable' | 'file' | 'directory';
+
+// An environment on `platform` whose file system has only `entries`.
+function environment(platform: NodeJS.Platform, PATH: string, entries: Record<string, Entry> = {}): Environment {
+    const entry = (path: string) => (Object.hasOwn(entries, path) ? entries[path] : undefined);
+    return {
+        platform,
+        PATH,
+        exists: (path) => entry(path) !== undefined,
+        isFile: (path) => entry(path) === 'file' || entry(path) === 'executable',
+        isDirectory: (path) => entry(path) === 'directory',
+        isExecutable: (path) => entry(path) === 'executable',
+    };
 }
 
 suite('executableCommand', () => {
@@ -25,7 +41,9 @@ suite('executableCommand', () => {
     });
 
     test('Should run the full path of a batch file name only if it is on PATH on Windows', () => {
-        const env = environment('win32', 'C:\\first;C:\\Program Files\\lsp', ['C:\\Program Files\\lsp\\server.cmd']);
+        const env = environment('win32', 'C:\\first;C:\\Program Files\\lsp', {
+            'C:\\Program Files\\lsp\\server.cmd': 'executable',
+        });
 
         assert.deepEqual(executableCommand('server.cmd', env), {
             command: '"C:\\Program Files\\lsp\\server.cmd"',
@@ -35,6 +53,71 @@ suite('executableCommand', () => {
             command: '"other.cmd"',
             options: { shell: true },
         });
+    });
+});
+
+suite('findExecutableProblem', () => {
+    const linux = (entries: Record<string, Entry>) => environment('linux', '/usr/bin:/opt/lsp/bin', entries);
+    const windows = (entries: Record<string, Entry>, PATH = 'C:\\Windows;C:\\tools') =>
+        environment('win32', PATH, entries);
+
+    test('Should accept an executable path, resolved from the working directory', () => {
+        const env = linux({ '/opt/lsp/bin/lsp': 'executable', '/work/bin/lsp': 'executable' });
+
+        assert.equal(findExecutableProblem('/opt/lsp/bin/lsp', '/work', env), undefined);
+        assert.equal(findExecutableProblem('bin/lsp', '/work', env), undefined);
+    });
+
+    test('Should explain why a path is not an executable file', () => {
+        const env = linux({ '/opt/lsp': 'directory', '/opt/lsp/README': 'file' });
+
+        assert.equal(findExecutableProblem('/opt/lsp', '/work', env), 'is a directory');
+        assert.equal(findExecutableProblem('/opt/lsp/README', '/work', env), "isn't executable");
+        assert.equal(findExecutableProblem('/opt/lsp/missing', '/work', env), "doesn't exist");
+    });
+
+    test('Should look for a name on PATH, and not in the working directory', () => {
+        assert.equal(findExecutableProblem('lsp', '/work', linux({ '/opt/lsp/bin/lsp': 'executable' })), undefined);
+        assert.equal(findExecutableProblem('lsp', '/work', linux({ '/opt/lsp/bin/lsp': 'file' })), "isn't executable");
+        assert.equal(findExecutableProblem('lsp', '/work', linux({ '/work/lsp': 'executable' })), "isn't on PATH");
+    });
+
+    test('Should try .com and .exe for a name or path without an extension on Windows', () => {
+        assert.equal(
+            findExecutableProblem('lsp', 'C:\\work', windows({ 'C:\\tools\\lsp.exe': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem('lsp', 'C:\\work', windows({ 'C:\\tools\\lsp.com': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem('C:\\lsp\\lsp', 'C:\\work', windows({ 'C:\\lsp\\lsp.exe': 'executable' })),
+            undefined
+        );
+    });
+
+    test('Should run a name with another extension only as given on Windows', () => {
+        const env = windows({ 'C:\\tools\\lsp.bat': 'executable' });
+
+        assert.equal(findExecutableProblem('lsp.bat', 'C:\\work', env), undefined);
+        assert.equal(findExecutableProblem('lsp', 'C:\\work', env), "isn't on PATH");
+    });
+
+    test('Should look for a name in the working directory on Windows', () => {
+        assert.equal(
+            findExecutableProblem('lsp.exe', 'C:\\work', windows({ 'C:\\work\\lsp.exe': 'executable' })),
+            undefined
+        );
+    });
+
+    test('Should strip quotes from PATH entries on Windows', () => {
+        const env = windows(
+            { 'C:\\Program Files\\lsp\\lsp.exe': 'executable' },
+            'C:\\Windows;"C:\\Program Files\\lsp"'
+        );
+
+        assert.equal(findExecutableProblem('lsp', 'C:\\work', env), undefined);
     });
 });
 
