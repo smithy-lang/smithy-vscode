@@ -4,7 +4,6 @@ import { access, chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } f
 import { basename, join } from 'path';
 import { pipeline } from 'stream/promises';
 import StreamZip from 'node-stream-zip';
-import { logger } from './logger.ts';
 
 const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
 
@@ -21,15 +20,21 @@ export function isSupportedVersion(version: string): boolean {
     return EXACT_VERSION.test(version) && compareVersions(version, MINIMUM_VERSION) >= 0;
 }
 
-// Name of the release zip for this platform, without the `smithy-language-server-` prefix and
-// `.zip` suffix.
-function platformName(): string {
-    const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : undefined;
-    if (!arch || !['darwin', 'linux', 'win32'].includes(process.platform)) {
-        throw new Error(`smithy-language-server isn't available for ${process.platform}-${process.arch}`);
+// The methods of the extension's output channel that this module uses.
+export interface Logger {
+    info(message: string): void;
+    warn(message: string): void;
+}
+
+// Name of the release zip for `platform` and `arch`, without the `smithy-language-server-` prefix
+// and `.zip` suffix.
+export function platformName(platform: NodeJS.Platform, arch: NodeJS.Architecture): string {
+    const zipArch = arch === 'arm64' ? 'aarch64' : arch === 'x64' ? 'x86_64' : undefined;
+    if (!zipArch || !['darwin', 'linux', 'win32'].includes(platform)) {
+        throw new Error(`smithy-language-server isn't available for ${platform}-${arch}`);
     }
     // There is no Windows arm64 build. Windows on arm64 runs the x86_64 build under emulation.
-    return process.platform === 'win32' ? 'windows-x86_64' : `${process.platform}-${arch}`;
+    return platform === 'win32' ? 'windows-x86_64' : `${platform}-${zipArch}`;
 }
 
 // Returns the installed version, launch script, and classpath of smithy-language-server `version`
@@ -38,7 +43,8 @@ function platformName(): string {
 // downloaded. Then deletes the versions that no window uses.
 export default async function downloadLanguageServerIfRequired(
     storagePath: string,
-    version: string
+    version: string,
+    logger: Logger
 ): Promise<{ version: string; launchScript: string; classpath: string }> {
     // TODO: Remove deleteCoursier once most users have run a version after 0.10.2, which deletes
     // the Coursier binary that 0.10.2 and earlier downloaded.
@@ -50,7 +56,8 @@ export default async function downloadLanguageServerIfRequired(
     try {
         installDir = await installLanguageServer(
             installRoot,
-            version === 'latest.release' ? await resolveLatestVersion() : version
+            version === 'latest.release' ? await resolveLatestVersion() : version,
+            logger
         );
     } catch (err) {
         const installed = version === 'latest.release' ? await newestInstalledVersion(installRoot) : undefined;
@@ -64,7 +71,7 @@ export default async function downloadLanguageServerIfRequired(
     try {
         await writeFile(join(installDir, `${IN_USE_PREFIX}${process.pid}`), '');
         // Not awaited, so pruning doesn't delay starting the server.
-        pruneInstalls(installRoot, basename(installDir)).catch((err) =>
+        pruneInstalls(installRoot, basename(installDir), logger).catch((err) =>
             logger.warn(`Couldn't delete old smithy-language-server versions: ${err}`)
         );
     } catch (err) {
@@ -79,7 +86,7 @@ export default async function downloadLanguageServerIfRequired(
 }
 
 // Returns the directory of exact `version` under `installRoot`, downloading it if needed.
-async function installLanguageServer(installRoot: string, version: string): Promise<string> {
+async function installLanguageServer(installRoot: string, version: string, logger: Logger): Promise<string> {
     const installDir = join(installRoot, version);
     const launchScript = getLaunchScript(installDir);
 
@@ -96,7 +103,7 @@ async function installLanguageServer(installRoot: string, version: string): Prom
     try {
         const releaseUrl = `${RELEASES_URL}/download/${version}`;
         const checksums = parseChecksums(await fetchText(`${releaseUrl}/checksums_sha256.txt`));
-        const asset = `smithy-language-server-${platformName()}.zip`;
+        const asset = `smithy-language-server-${platformName(process.platform, process.arch)}.zip`;
         const expected = checksums.get(asset);
 
         if (!expected) {
@@ -139,7 +146,7 @@ const KEEP_UNUSED_MS = 30 * DAY_MS;
 
 // Deletes installed versions other than `keep` that no running window uses and that no window
 // started in the last 30 days, and temporary directories left by interrupted downloads or deletions.
-async function pruneInstalls(installRoot: string, keep: string): Promise<void> {
+export async function pruneInstalls(installRoot: string, keep: string, logger: Logger): Promise<void> {
     for (const name of await readdir(installRoot)) {
         let dir = join(installRoot, name);
         try {
@@ -221,7 +228,7 @@ async function resolveLatestVersion(): Promise<string> {
     return version;
 }
 
-async function newestInstalledVersion(installRoot: string): Promise<string | undefined> {
+export async function newestInstalledVersion(installRoot: string): Promise<string | undefined> {
     const entries = await readdir(installRoot).catch(() => []);
     // Newest first.
     const versions = entries.filter(isSupportedVersion).sort((a, b) => compareVersions(b, a));
@@ -234,7 +241,7 @@ async function newestInstalledVersion(installRoot: string): Promise<string | und
 }
 
 // Parses `<sha256>  <file name>` lines.
-function parseChecksums(text: string): Map<string, string> {
+export function parseChecksums(text: string): Map<string, string> {
     const checksums = new Map<string, string>();
     for (const line of text.split('\n')) {
         const match = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(line.trim());

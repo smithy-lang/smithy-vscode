@@ -359,7 +359,8 @@ async function getServer(
 
     const { version, launchScript, classpath } = await downloadLanguageServerIfRequired(
         context.globalStoragePath,
-        languageServerVersion
+        languageServerVersion,
+        logger
     );
     if (javaExecutable) {
         // The launch scripts always use the bundled Java runtime, so run the server's main class directly.
