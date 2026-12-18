@@ -1,6 +1,6 @@
 import { DOMParser } from '@xmldom/xmldom';
 import { accessSync, constants, existsSync, statSync } from 'fs';
-import { basename, delimiter, join, resolve } from 'path';
+import { basename, delimiter, resolve } from 'path';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
@@ -13,6 +13,7 @@ import downloadLanguageServerIfRequired, {
     MINIMUM_VERSION,
 } from './download-language-server.ts';
 import { logger } from './logger.ts';
+import { downloadedServerCommand, executableCommand, hostEnvironment, javaExecutablePath } from './server.ts';
 import { getVersionStatus } from './status-bar.ts';
 
 let client: lsp.LanguageClient | undefined;
@@ -324,20 +325,7 @@ async function getServer(
             throw new ShownError(message);
         }
 
-        if (process.platform === 'win32' && /\.(bat|cmd)$/i.test(serverExecutable)) {
-            // cmd.exe expands %~dp0 to the wrong directory for a quoted batch file that it finds on PATH,
-            // so run the full path.
-            const path =
-                basename(serverExecutable) === serverExecutable
-                    ? (process.env.PATH ?? '')
-                          .split(delimiter)
-                          .map((dir) => join(dir, serverExecutable))
-                          .find((file) => existsSync(file)) ?? serverExecutable
-                    : serverExecutable;
-            // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
-            return { server: { command: `"${path}"`, options: { shell: true } } };
-        }
-        return { server: { command: serverExecutable } };
+        return { server: executableCommand(serverExecutable, hostEnvironment()) };
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
@@ -346,7 +334,7 @@ async function getServer(
     }
 
     const javaHome = config.getServerJavaHome();
-    const javaExecutable = javaHome && join(javaHome, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+    const javaExecutable = javaHome && javaExecutablePath(javaHome, process.platform);
     if (javaExecutable && !existsSync(javaExecutable)) {
         const message = `smithy.server.javaHome is set to ${javaHome}, but ${javaExecutable} doesn't exist.`;
         vscode.window.showErrorMessage(message);
@@ -359,21 +347,12 @@ async function getServer(
         logger
     );
     if (javaExecutable) {
-        // The launch scripts always use the bundled Java runtime, so run the server's main class directly.
         logger.info(`Using smithy-language-server ${version} with ${javaExecutable}`);
-        return {
-            server: { command: javaExecutable, args: ['-cp', classpath, 'software.amazon.smithy.lsp.Main'] },
-            version,
-        };
-    }
-    logger.info(`Using smithy-language-server ${version} at ${launchScript}`);
-
-    if (process.platform === 'win32') {
-        // Node can only run .bat files through a shell. Quote the path, which may contain spaces.
-        return { server: { command: `"${launchScript}"`, options: { shell: true } }, version };
+    } else {
+        logger.info(`Using smithy-language-server ${version} at ${launchScript}`);
     }
 
-    return { server: { command: launchScript }, version };
+    return { server: downloadedServerCommand({ launchScript, classpath }, javaExecutable, process.platform), version };
 }
 
 // Why `executable`, a path or a name on PATH, can't be found as an executable file, or undefined if it
