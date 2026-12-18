@@ -1,4 +1,4 @@
-import { existsSync } from 'fs';
+import { accessSync, constants, existsSync, statSync } from 'fs';
 import { posix, win32 } from 'path';
 import type { Executable } from 'vscode-languageclient/node';
 
@@ -7,11 +7,88 @@ export interface Environment {
     platform: NodeJS.Platform;
     PATH: string | undefined;
     exists(path: string): boolean;
+    isFile(path: string): boolean;
+    isDirectory(path: string): boolean;
+    // Whether `path` is a file that the user can run.
+    isExecutable(path: string): boolean;
 }
 
 // The environment that the extension runs in.
 export function hostEnvironment(): Environment {
-    return { platform: process.platform, PATH: process.env.PATH, exists: existsSync };
+    return {
+        platform: process.platform,
+        PATH: process.env.PATH,
+        exists: existsSync,
+        isFile,
+        isDirectory,
+        isExecutable,
+    };
+}
+
+// Why `executable`, a path or a name on PATH, can't be found as an executable file from `cwd`, or
+// undefined if it can. On Windows, it may also omit .com or .exe. Only checks execute permission, so
+// the client still reports other reasons it can't spawn the executable.
+export function findExecutableProblem(executable: string, cwd: string, environment: Environment): string | undefined {
+    const { PATH, exists, isFile, isDirectory, isExecutable } = environment;
+    const windows = environment.platform === 'win32';
+    const { basename, delimiter, resolve } = windows ? win32 : posix;
+
+    // Windows also looks for a name in the current directory, and strips quotes from PATH entries.
+    const dirs =
+        basename(executable) === executable
+            ? [
+                  ...(windows ? [''] : []),
+                  ...(PATH ?? '').split(delimiter).map((dir) => (windows ? dir.replace(/^["']|["']$/g, '') : dir)),
+              ]
+            : [''];
+    // Like spawn on Windows, which ignores PATHEXT: it runs a name as given only if it has an
+    // extension, and otherwise tries .com and .exe.
+    const hasExtension = basename(executable).slice(0, -1).includes('.');
+    const extensions = windows ? [...(hasExtension ? [''] : []), '.com', '.exe'] : [''];
+
+    if (dirs.some((dir) => extensions.some((extension) => isExecutable(resolve(cwd, dir, executable + extension))))) {
+        return undefined;
+    }
+    if (basename(executable) === executable) {
+        const found = dirs.some((dir) =>
+            extensions.some((extension) => isFile(resolve(cwd, dir, executable + extension)))
+        );
+        return found ? "isn't executable" : "isn't on PATH";
+    }
+    if (isDirectory(resolve(cwd, executable))) {
+        return 'is a directory';
+    }
+    return exists(resolve(cwd, executable)) ? "isn't executable" : "doesn't exist";
+}
+
+// Whether `path` is a file that the user can run. Like spawn, which skips files without execute
+// permission when it searches PATH. Windows has no execute permission.
+function isExecutable(path: string): boolean {
+    try {
+        if (process.platform !== 'win32') {
+            accessSync(path, constants.X_OK);
+        }
+    } catch {
+        return false;
+    }
+    return isFile(path);
+}
+
+function isFile(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        // For example, it doesn't exist, or a PATH directory can't be read.
+        return false;
+    }
+}
+
+function isDirectory(path: string): boolean {
+    try {
+        return statSync(path).isDirectory();
+    } catch {
+        return false;
+    }
 }
 
 // The command that runs `executable`, the smithy.server.executable setting.
