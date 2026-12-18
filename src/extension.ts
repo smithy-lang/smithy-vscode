@@ -19,6 +19,7 @@ import {
     javaExecutablePath,
     launchOf,
     restartVersion,
+    watchStartupOutput,
 } from './server.ts';
 import { getVersionStatus } from './status-bar.ts';
 
@@ -99,6 +100,26 @@ function queueServerUpdate(update: () => Promise<void>): Promise<void> {
     return result;
 }
 
+// Logs the server's stdout if the server exits before it answers initialize.
+class SmithyLanguageClient extends lsp.LanguageClient {
+    protected override async createMessageTransports(encoding: string): Promise<lsp.MessageTransports> {
+        const transports = await super.createMessageTransports(encoding);
+        if (this.serverProcess) {
+            const stopWatching = watchStartupOutput(this.serverProcess, (message) => logger.error(message));
+            // The client is starting, so the next state is the start's outcome. A failed start can
+            // change state before the process closes, so only stop watching once it's running.
+            const running = this.onDidChangeState(({ newState }) => {
+                running.dispose();
+                if (newState === lsp.State.Running) {
+                    stopWatching();
+                }
+            });
+        }
+
+        return transports;
+    }
+}
+
 // Stops the running language server, if any, and starts `server`, which runs `version` if the
 // extension downloaded it.
 async function startClient(server: lsp.Executable, version: string | undefined): Promise<void> {
@@ -109,7 +130,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
     runningServer = undefined;
 
     const initializationOptions = getInitializationOptions();
-    const newClient: lsp.LanguageClient = new lsp.LanguageClient('smithy', 'Smithy', server, {
+    const newClient: lsp.LanguageClient = new SmithyLanguageClient('smithy', 'Smithy', server, {
         outputChannel: logger,
         // Don't switch to output window when the server returns output.
         revealOutputChannelOn: lsp.RevealOutputChannelOn.Never,

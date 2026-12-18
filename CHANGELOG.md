@@ -1,5 +1,9 @@
 # Smithy VSCode Extension Changelog
 
+## next
+
+- Changed the extension to log smithy-language-server's stdout when the server exits before it answers `initialize`, for example `ERROR: The directory ... does not contain a valid Java runtime for your platform.` from the launch script. The Smithy output channel already showed the server's stderr and exit code [#327](https://github.com/smithy-lang/smithy-vscode/pull/327)
+
 ## 0.12.0 (2026-12-17)
 
 - Raised the minimum `smithy.server.version` to 0.8.0. If it's set to a version from 0.4.0 to 0.7.0, the extension shows an error with a "Pick a version" button and doesn't start the language server until a supported version is picked [#289](https://github.com/smithy-lang/smithy-vscode/pull/289)
