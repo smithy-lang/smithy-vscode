@@ -8,6 +8,7 @@ import * as assert from 'assert';
 import downloadLanguageServerIfRequired, {
     newestInstalledVersion,
     parseChecksums,
+    parseReleasesFeed,
     platformName,
     pruneInstalls,
 } from './download-language-server.ts';
@@ -92,6 +93,37 @@ suite('parseChecksums', () => {
                 ['second.zip', b],
             ])
         );
+    });
+});
+
+suite('parseReleasesFeed', () => {
+    // A releases feed like GitHub's, with an entry for each of `tags`.
+    function feedOf(tags: string[]): string {
+        const entries = tags.map(
+            (tag) => `
+  <entry>
+    <id>tag:github.com,2008:Repository/318516123/${tag}</id>
+    <link rel="alternate" type="text/html" href="${RELEASES_URL}/tag/${tag}"/>
+    <title>${tag}</title>
+  </entry>`
+        );
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/smithy-lang/smithy-language-server/releases</id>
+  <title>Release notes from smithy-language-server</title>${entries.join('')}
+</feed>`;
+    }
+
+    test('Should list the supported versions, newest first', () => {
+        assert.deepEqual(parseReleasesFeed(feedOf(['0.9.0', '0.10.0', 'nightly', '0.7.0', '0.8.0'])), [
+            '0.10.0',
+            '0.9.0',
+            '0.8.0',
+        ]);
+    });
+
+    test('Should list no versions for a feed without entries', () => {
+        assert.deepEqual(parseReleasesFeed(feedOf([])), []);
     });
 });
 
