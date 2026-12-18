@@ -3,6 +3,7 @@ import { createWriteStream } from 'fs';
 import { access, chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
 import { pipeline } from 'stream/promises';
+import { DOMParser } from '@xmldom/xmldom';
 import StreamZip from 'node-stream-zip';
 
 const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
@@ -250,6 +251,22 @@ export function parseChecksums(text: string): Map<string, string> {
         }
     }
     return checksums;
+}
+
+// Parses the releases feed into the supported versions it lists, newest first. Throws if `text` isn't
+// well-formed XML.
+export function parseReleasesFeed(text: string): string[] {
+    const releasesFeed = new DOMParser().parseFromString(text, 'text/xml');
+
+    // Each entry's id ends with the release tag, e.g. tag:github.com,2008:Repository/318516123/0.10.0.
+    // Only versions with a release zip can be downloaded.
+    return Array.from(
+        releasesFeed.getElementsByTagName('entry'),
+        (entry) => entry.getElementsByTagName('id')[0]?.textContent?.split('/').pop() ?? ''
+    )
+        .filter(isSupportedVersion)
+        .sort(compareVersions)
+        .reverse();
 }
 
 // Fetches `url`, and throws unless it responds with a body and a 2xx status.

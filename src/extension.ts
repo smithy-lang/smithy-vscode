@@ -1,4 +1,3 @@
-import { DOMParser } from '@xmldom/xmldom';
 import { existsSync } from 'fs';
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
@@ -7,9 +6,9 @@ import * as config from './config.ts';
 import JarFileContentsProvider from './jar-file-contents.ts';
 import SelectorHandler from './selector.ts';
 import downloadLanguageServerIfRequired, {
-    compareVersions,
     isSupportedVersion,
     MINIMUM_VERSION,
+    parseReleasesFeed,
 } from './download-language-server.ts';
 import { logger } from './logger.ts';
 import {
@@ -260,18 +259,7 @@ async function fetchAvailableVersions(): Promise<string[]> {
     const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
     try {
         const response = await fetch(releasesFeedUrl);
-        const responseText = await response.text();
-        const releasesFeed = new DOMParser().parseFromString(responseText, 'text/xml');
-
-        // Each entry's id ends with the release tag, e.g. tag:github.com,2008:Repository/318516123/0.10.0.
-        // Only versions with a release zip can be downloaded.
-        return Array.from(
-            releasesFeed.getElementsByTagName('entry'),
-            (entry) => entry.getElementsByTagName('id')[0]?.textContent?.split('/').pop() ?? ''
-        )
-            .filter(isSupportedVersion)
-            .sort(compareVersions)
-            .reverse();
+        return parseReleasesFeed(await response.text());
     } catch {
         return [];
     }
