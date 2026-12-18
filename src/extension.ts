@@ -13,6 +13,7 @@ import downloadLanguageServerIfRequired, {
     MINIMUM_VERSION,
 } from './download-language-server.ts';
 import { logger } from './logger.ts';
+import { getVersionStatus } from './status-bar.ts';
 
 let client: lsp.LanguageClient | undefined;
 
@@ -229,14 +230,9 @@ function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
     item.command = 'smithy.toggleVersionPolicy';
 
     const update = () => {
-        const version = config.getServerVersion();
-        if (version === LATEST_RELEASE) {
-            item.text = '$(check) Smithy LS (latest)';
-            item.tooltip = 'Smithy Language Server: using the latest release. Click to pin a version.';
-        } else {
-            item.text = '$(pin) Smithy LS v' + version;
-            item.tooltip = 'Smithy Language Server: pinned to v' + version + '. Click to switch to latest.';
-        }
+        const { text, tooltip } = getVersionStatus(config.getServerVersion());
+        item.text = text;
+        item.tooltip = tooltip;
     };
 
     update();
