@@ -57,7 +57,7 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Promise<void> {
-    promptVersionPolicy(context);
+    void promptVersionPolicy(context);
     createVersionStatusBarItem(context);
     // Registered before getServer, so the status bar item still works if the server can't be set up.
     context.subscriptions.push(vscode.commands.registerCommand('smithy.toggleVersionPolicy', toggleVersionPolicy));
@@ -172,7 +172,7 @@ async function startClient(server: lsp.Executable, version: string | undefined):
 // than the running one's.
 // If a start or restart is running, restarts once it finishes, with the latest settings.
 function restartServer(context: vscode.ExtensionContext, changed: string[]): void {
-    queueServerUpdate(async () => {
+    void queueServerUpdate(async () => {
         const version = config.getServerVersion();
         logger.info(`${new Intl.ListFormat('en').format(changed)} changed`);
 
@@ -344,7 +344,7 @@ async function getServer(
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
-        promptUnsupportedVersion(languageServerVersion);
+        void promptUnsupportedVersion(languageServerVersion);
         throw new ShownError(`Unsupported smithy-language-server version: ${languageServerVersion}`);
     }
 

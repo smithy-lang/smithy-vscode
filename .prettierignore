@@ -1,7 +1,0 @@
-out/
-node_modules/
-build/
-.vscode/
-.vscode-test/
-tests/*/workspace/**/build
-package-lock.json

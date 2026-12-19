@@ -1,0 +1,26 @@
+{
+    "$schema": "./node_modules/oxlint/configuration_schema.json",
+    "plugins": ["typescript", "unicorn", "oxc"],
+    "categories": {
+        "correctness": "error"
+    },
+    "env": {
+        "builtin": true
+    },
+    "options": {
+        "typeAware": true,
+        "typeCheck": true
+    },
+    "rules": {
+        "typescript/no-floating-promises": [
+            "error",
+            {
+                "allowForKnownSafeCalls": [{ "from": "package", "name": ["suite", "test"], "package": "node:test" }]
+            }
+        ],
+        "typescript/no-base-to-string": "off",
+        "typescript/require-array-sort-compare": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/unbound-method": "off"
+    }
+}

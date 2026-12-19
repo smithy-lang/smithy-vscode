@@ -101,10 +101,10 @@ export function executableCommand(executable: string, environment: Environment):
         // so run the full path.
         const path =
             basename(executable) === executable
-                ? (environment.PATH ?? '')
+                ? ((environment.PATH ?? '')
                       .split(delimiter)
                       .map((dir) => join(dir, executable))
-                      .find((file) => environment.exists(file)) ?? executable
+                      .find((file) => environment.exists(file)) ?? executable)
                 : executable;
         // Node can only run .bat and .cmd files through a shell. Quote the path, which may contain spaces.
         return { command: `"${path}"`, options: { shell: true } };
@@ -154,7 +154,7 @@ export function restartVersion(
     configuredVersion: string,
     runningVersion: string | undefined
 ): string {
-    return changed.includes('smithy.server.version') ? configuredVersion : runningVersion ?? configuredVersion;
+    return changed.includes('smithy.server.version') ? configuredVersion : (runningVersion ?? configuredVersion);
 }
 
 const STARTUP_OUTPUT_LIMIT = 4096;
