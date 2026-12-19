@@ -4,6 +4,7 @@ import * as assert from 'assert';
 import {
     getDocUri,
     LATEST_RELEASE_TIMEOUT_MS,
+    readSmithyLog,
     RESTART_TIMEOUT_MS,
     trackServerRestarts,
     waitFor,
@@ -233,5 +234,18 @@ suite('server-version', function () {
         // Restored automatically when the test finishes.
         t.mock.method(vscode.window, 'showInputBox', async () => 'string');
         await vscode.commands.executeCommand('smithy.runSelector');
+    });
+
+    test('Should not log the servers it restarted as exiting while starting', async () => {
+        // The earlier tests stopped servers that had started.
+        const log = await waitFor(
+            'a stopped server in the Smithy log',
+            () => {
+                const log = readSmithyLog();
+                return log.includes('Server process exited successfully') && log;
+            },
+            RESTART_TIMEOUT_MS
+        );
+        assert.doesNotMatch(log, /while starting/);
     });
 });

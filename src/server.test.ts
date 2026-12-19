@@ -1,5 +1,7 @@
 import { suite, test } from 'node:test';
 import * as assert from 'assert';
+import { spawn } from 'child_process';
+import { once } from 'events';
 import {
     downloadedServerCommand,
     executableCommand,
@@ -7,6 +9,7 @@ import {
     javaExecutablePath,
     launchOf,
     restartVersion,
+    watchStartupOutput,
     type Environment,
 } from './server.ts';
 
@@ -188,5 +191,45 @@ suite('restartVersion', () => {
 
     test("Should use the configured version when the running server's version is unknown", () => {
         assert.equal(restartVersion(['smithy.server.executable'], 'latest.release', undefined), 'latest.release');
+    });
+});
+
+suite('watchStartupOutput', () => {
+    // Runs `script` with Node and watches it, calling the returned stop function right away if `stop` is
+    // set. Resolves with the onExit calls once the process closes.
+    async function watch(script: string, stop = false): Promise<string[]> {
+        const messages: string[] = [];
+        const serverProcess = spawn(process.execPath, ['-e', script]);
+        const stopWatching = watchStartupOutput(serverProcess, (message) => messages.push(message));
+        if (stop) {
+            stopWatching();
+        }
+
+        await once(serverProcess, 'close');
+        return messages;
+    }
+
+    test('Should report the exit code and stdout when the server exits', async () => {
+        const script =
+            "console.log('ERROR: The directory does not contain a valid Java runtime.'); process.exitCode = 1";
+        assert.deepEqual(await watch(script), [
+            'smithy-language-server exited with code 1 while starting. Output: ERROR: The directory does not contain a valid Java runtime.',
+        ]);
+    });
+
+    test('Should leave out the output when stdout is empty', async () => {
+        assert.deepEqual(await watch('process.exitCode = 1'), [
+            'smithy-language-server exited with code 1 while starting.',
+        ]);
+    });
+
+    test('Should report only the first 4 KB of stdout', async () => {
+        assert.deepEqual(await watch("process.stdout.write('x'.repeat(10000))"), [
+            `smithy-language-server exited with code 0 while starting. Output: ${'x'.repeat(4096)}`,
+        ]);
+    });
+
+    test('Should not report the exit once stopped', async () => {
+        assert.deepEqual(await watch("console.log('started'); process.exitCode = 1", true), []);
     });
 });

@@ -186,6 +186,7 @@ async function go() {
                 extensionTestsPath: resolve(import.meta.dirname, 'helper.ts'),
                 extensionTestsEnv: {
                     ...env,
+                    USER_DATA_DIR: run.userDataDir,
                     SUITE_DIRS: run.suites.map((suite) => resolve(import.meta.dirname, suite)).join(delimiter),
                 },
                 launchArgs: [

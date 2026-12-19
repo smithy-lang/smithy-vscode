@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'child_process';
 import { accessSync, constants, existsSync, statSync } from 'fs';
 import { posix, win32 } from 'path';
 import type { Executable } from 'vscode-languageclient/node';
@@ -154,4 +155,35 @@ export function restartVersion(
     runningVersion: string | undefined
 ): string {
     return changed.includes('smithy.server.version') ? configuredVersion : runningVersion ?? configuredVersion;
+}
+
+const STARTUP_OUTPUT_LIMIT = 4096;
+
+// Calls `onExit` with the first few KB of `serverProcess`'s stdout if the process exits before the
+// returned function is called. The language client reads stdout as the LSP channel and doesn't log
+// it, but the launch scripts and the server write why they couldn't start there.
+export function watchStartupOutput(serverProcess: ChildProcess, onExit: (message: string) => void): () => void {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const onData = (chunk: Buffer) => {
+        if (size < STARTUP_OUTPUT_LIMIT) {
+            const kept = chunk.subarray(0, STARTUP_OUTPUT_LIMIT - size);
+            chunks.push(kept);
+            size += kept.length;
+        }
+    };
+    // 'close' fires after stdout ends, unlike 'exit'.
+    const onClose = (code: number | null, signal: NodeJS.Signals | null) => {
+        const status = code === null ? `signal ${signal}` : `code ${code}`;
+        const output = Buffer.concat(chunks).toString().trim();
+        onExit(`smithy-language-server exited with ${status} while starting.${output ? ` Output: ${output}` : ''}`);
+    };
+
+    serverProcess.stdout?.on('data', onData);
+    serverProcess.once('close', onClose);
+
+    return () => {
+        serverProcess.stdout?.off('data', onData);
+        serverProcess.off('close', onClose);
+    };
 }
