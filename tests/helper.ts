@@ -2,7 +2,7 @@ import type { Uri } from 'vscode';
 import * as assert from 'assert';
 import { globSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
-import { delimiter, resolve } from 'path';
+import { delimiter, dirname, relative, resolve } from 'path';
 import { run as runNodeTests } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { setTimeout } from 'node:timers/promises';
@@ -164,6 +164,7 @@ export async function run(): Promise<void> {
     // happens in the extension host. Instead, wait until every top-level test has reported its
     // result, then end the reporter so it flushes all output before reporting back. Results
     // (test:pass/test:fail) arrive in report order after test:complete, so they mark the end.
+    const annotations: string[] = [];
     const failures = await new Promise<number>((resolve, reject) => {
         let pending = 0;
         let failures = 0;
@@ -180,8 +181,17 @@ export async function run(): Promise<void> {
             if (event.type === 'test:pass' || event.type === 'test:fail') {
                 // A suite that fails only because its tests failed is already counted through them. Any
                 // other suite failure, such as a throwing hook or suite body, is a failure of its own.
-                if (event.type === 'test:fail' && event.data.details.error?.failureType !== 'subtestsFailed') {
+                // A test cancelled by its suite's failure is counted through the suite.
+                const failureType = event.data.details.error?.failureType;
+                if (
+                    event.type === 'test:fail' &&
+                    failureType !== 'subtestsFailed' &&
+                    failureType !== 'cancelledByParent'
+                ) {
                     failures++;
+                    const file = relative(dirname(import.meta.dirname), event.data.file ?? '').replaceAll('\\', '/');
+                    const name = event.data.name.replace(/[%\r\n]/g, encodeURIComponent);
+                    annotations.push(`::error file=${file},line=${event.data.line},title=Test failed::${name}\n`);
                 }
                 if (event.data.nesting === 0 && --pending === 0) {
                     reporter.end();
@@ -189,6 +199,13 @@ export async function run(): Promise<void> {
             }
         });
     });
+
+    // In CI, annotate the run with each failed test, so failures can be listed through the API. Like the
+    // report, the annotations go to stderr, and after it, so they start on a line of their own.
+    if (process.env.GITHUB_ACTIONS === 'true') {
+        process.stderr.write(annotations.join(''));
+    }
+
     if (failures > 0) {
         throw new Error(`${failures} test(s) failed`);
     }
