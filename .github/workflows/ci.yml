@@ -168,6 +168,7 @@ jobs:
         if: runner.os != 'Linux'
         timeout-minutes: 10
         run: npm run test-extension
+
       # The Maven repository shows which dependencies were downloaded, including partial downloads.
       - name: Upload VS Code logs and Maven repository
         if: failure() || cancelled()
@@ -177,8 +178,23 @@ jobs:
           path: |
             .vscode-test/runs/*/logs
             .vscode-test/runs/*/output.log
+            .vscode-test/runs/resources.log
             .vscode-test/maven-repository
           include-hidden-files: true
+          retention-days: 14
+
+      # A JVM that crashes writes its crash files to its working directory, which is the first
+      # workspace folder of the run. A separate artifact, so the test logs' paths don't start with
+      # the hidden .vscode-test folder.
+      - name: Upload JVM crash files
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jvm-crash-files-${{ matrix.os }}-${{ matrix.vscode-version }}
+          path: |
+            tests/*/workspace/hs_err_pid*.log
+            tests/*/workspace/replay_pid*.log
+          if-no-files-found: ignore
           retention-days: 14
 
   ci-gate:
