@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from 'child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
 import { once } from 'events';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { suite, test, type TestContext } from 'node:test';
-import { availableParallelism } from 'os';
+import { availableParallelism, freemem, totalmem } from 'os';
 import { delimiter, resolve } from 'path';
+import { createInterface } from 'readline';
 import { finished } from 'stream/promises';
 import { pathToFileURL } from 'url';
 
@@ -131,6 +132,13 @@ async function go() {
         process.exitCode = 130;
     });
 
+    // Log when each run starts and ends, and the runner's memory while they run, to a file CI uploads,
+    // so a failed run's logs can be matched with what else was running and how much memory was left.
+    mkdirSync(resolve(testDataPath, 'runs'), { recursive: true });
+    const resources = createWriteStream(resolve(testDataPath, 'runs', 'resources.log'));
+    const logResources = (message: string) => resources.write(`${new Date().toISOString()} ${message}\n`);
+    let running = 0;
+
     const launch = async (t: TestContext, run: (typeof runs)[number]) => {
         if (interrupted) {
             t.skip('interrupted');
@@ -144,6 +152,7 @@ async function go() {
         const output = createWriteStream(outputFile);
         // Printed now, so the log names the runs in progress even if this process is killed.
         console.log(`Started ${t.name} in ${run.userDataDir}`);
+        logResources(`Started ${t.name} in ${run.userDataDir}, ${++running} running`);
 
         try {
             const runStorage = resolve(run.userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension');
@@ -210,6 +219,7 @@ async function go() {
                 stderr: output,
             });
         } finally {
+            logResources(`Ended ${t.name}, ${--running} running`);
             output.end();
             await finished(output);
             process.stdout.write(readFileSync(outputFile));
@@ -225,6 +235,29 @@ async function go() {
         throw new Error(`TEST_PARALLELISM must be a positive integer, not '${process.env.TEST_PARALLELISM}'`);
     }
 
+    logResources(
+        `Parallelism ${parallelism}, ${availableParallelism()} CPUs, ${toMB(totalmem())} MB total physical memory`
+    );
+    // Available memory on Linux and Windows. On macOS, only free pages, without the inactive pages the
+    // system can reclaim.
+    const logMemory = () => logResources(`${toMB(freemem())} MB free physical memory`);
+    logMemory();
+    const sampler = setInterval(logMemory, MEMORY_SAMPLE_INTERVAL_MS);
+
+    // On Windows, the JVM fails to start once committed memory reaches the commit limit (physical
+    // memory plus the page file), even with physical memory available.
+    let commitCounters: ChildProcessWithoutNullStreams | undefined;
+    if (process.platform === 'win32') {
+        const interval = String(MEMORY_SAMPLE_INTERVAL_MS / 1000);
+        commitCounters = spawn('typeperf', ['\\Memory\\Committed Bytes', '\\Memory\\Commit Limit', '-si', interval]);
+        commitCounters.on('error', (err) => logResources(`typeperf failed: ${err.message}`));
+        createInterface({ input: commitCounters.stdout }).on('line', (line) => {
+            if (line.trim()) {
+                logResources(`typeperf ${line}`);
+            }
+        });
+    }
+
     const [sharedRun, ...isolatedRuns] = runs;
     await test(sharedRun.suites.join(', '), (t) => launch(t, sharedRun));
     await suite('isolated suites', { concurrency: parallelism }, () => {
@@ -232,7 +265,16 @@ async function go() {
             test(run.suites.join(', '), (t) => launch(t, run));
         }
     });
+
+    clearInterval(sampler);
+    commitCounters?.kill();
+    resources.end();
+    await finished(resources);
 }
+
+const MEMORY_SAMPLE_INTERVAL_MS = 5_000;
+
+const toMB = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 // Runs VS Code with @vscode/test-electron 3.1.0's runTests arguments, except --disable-workspace-trust.
 // Unlike runTests, it doesn't stop VS Code on Ctrl+C, which the terminal also sends to VS Code.

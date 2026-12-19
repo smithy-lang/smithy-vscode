@@ -169,7 +169,9 @@ jobs:
         timeout-minutes: 10
         run: npm run test-extension
       # The Maven repository shows which dependencies were downloaded, including partial downloads.
-      - name: Upload VS Code logs and Maven repository
+      # A JVM that crashes writes its crash files to its working directory, which is the first
+      # workspace folder of the run.
+      - name: Upload VS Code logs, JVM crash files and Maven repository
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -177,7 +179,10 @@ jobs:
           path: |
             .vscode-test/runs/*/logs
             .vscode-test/runs/*/output.log
+            .vscode-test/runs/resources.log
             .vscode-test/maven-repository
+            tests/*/workspace/hs_err_pid*.log
+            tests/*/workspace/replay_pid*.log
           include-hidden-files: true
           retention-days: 14
 
