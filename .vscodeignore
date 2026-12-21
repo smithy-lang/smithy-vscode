@@ -2,7 +2,8 @@
 .vscode-test/**
 .github
 .gitignore
-.prettierignore
+.oxfmtrc.json
+.oxlintrc.json
 .idea
 vsc-extension-quickstart.md
 node_modules
