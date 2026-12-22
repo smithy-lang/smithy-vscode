@@ -38,12 +38,15 @@ suite('server-version', function () {
             .map((tag) => `<entry><id>tag:github.com,2008:Repository/318516123/${tag}</id></entry>`)
             .join('')}</feed>`;
 
+    // The URL that fetch requests for `input`.
+    const urlOf = (input: string | URL | Request) => (input instanceof Request ? input.url : String(input));
+
     // Answers requests for the releases feed with `respond`, and passes other requests through.
     // Restored automatically when the test finishes.
     const stubReleasesFeed = (t: TestContext, respond: () => Promise<Response>) => {
         const fetch = globalThis.fetch;
         t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
-            input.toString() === releasesFeedUrl ? respond() : fetch(input, init)
+            urlOf(input) === releasesFeedUrl ? respond() : fetch(input, init)
         );
     };
 
@@ -65,7 +68,7 @@ suite('server-version', function () {
         const fetch = globalThis.fetch;
         t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
             const response = await fetch(input, init);
-            if (input.toString().endsWith('/releases/latest/download/VERSION') && response.ok) {
+            if (urlOf(input).endsWith('/releases/latest/download/VERSION') && response.ok) {
                 newestVersion = (await response.clone().text()).trim();
             }
             return response;

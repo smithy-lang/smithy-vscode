@@ -357,7 +357,7 @@ async function getServer(
     }
 
     const { version, launchScript, classpath } = await downloadLanguageServerIfRequired(
-        context.globalStoragePath,
+        context.globalStorageUri.fsPath,
         languageServerVersion,
         logger
     );

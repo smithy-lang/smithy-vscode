@@ -18,8 +18,10 @@
                 "allowForKnownSafeCalls": [{ "from": "package", "name": ["suite", "test"], "package": "node:test" }]
             }
         ],
-        "typescript/no-base-to-string": "off",
-        "typescript/require-array-sort-compare": "off",
+        "eslint/eqeqeq": "error",
+        "typescript/no-deprecated": "error",
+        "typescript/no-misused-promises": "error",
+        "typescript/only-throw-error": "error",
         "typescript/restrict-template-expressions": "off",
         "typescript/unbound-method": "off"
     }
