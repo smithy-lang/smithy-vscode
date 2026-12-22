@@ -1,8 +1,8 @@
 import type { Uri } from 'vscode';
-import * as assert from 'assert';
-import { globSync, readFileSync } from 'fs';
-import { createRequire } from 'module';
-import { delimiter, dirname, relative, resolve } from 'path';
+import * as assert from 'node:assert';
+import { globSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { delimiter, dirname, relative, resolve } from 'node:path';
 import { run as runNodeTests } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { setTimeout } from 'node:timers/promises';

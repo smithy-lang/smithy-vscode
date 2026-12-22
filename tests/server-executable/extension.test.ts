@@ -1,8 +1,8 @@
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import * as assert from 'assert';
-import { existsSync, writeFileSync } from 'fs';
-import { join, relative } from 'path';
+import * as assert from 'node:assert';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import {
     getDocUri,
     RESTART_TIMEOUT_MS,

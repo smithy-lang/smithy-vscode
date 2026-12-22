@@ -23,6 +23,7 @@
         "typescript/no-misused-promises": "error",
         "typescript/only-throw-error": "error",
         "typescript/unbound-method": "off",
-        "typescript/use-unknown-in-catch-callback-variable": "error"
+        "typescript/use-unknown-in-catch-callback-variable": "error",
+        "unicorn/prefer-node-protocol": "error"
     }
 }

@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'crypto';
-import { createWriteStream } from 'fs';
-import { access, chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
-import { pipeline } from 'stream/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { access, chmod, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { DOMParser } from '@xmldom/xmldom';
 import StreamZip from 'node-stream-zip';
 

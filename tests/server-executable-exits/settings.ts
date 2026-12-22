@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from 'fs';
-import { resolve } from 'path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Points smithy.server.executable at a script that exits right away, so the language server fails to start.
 // The script appends a line to the file in SERVER_STARTS_FILE each time it runs, and writes an error

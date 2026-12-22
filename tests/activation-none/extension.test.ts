@@ -1,5 +1,5 @@
 import { suite, test } from 'node:test';
-import * as assert from 'assert';
+import * as assert from 'node:assert';
 import { vscode, waitFor } from '../helper.ts';
 
 suite('activation-none', function () {

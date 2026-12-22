@@ -1,4 +1,4 @@
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 
 // Points smithy.server.executable at a file that doesn't exist.
 export default function settings({ testDataPath }: { testDataPath: string }) {
