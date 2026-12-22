@@ -50,8 +50,8 @@ export async function activate(context: vscode.ExtensionContext) {
         logger.info("The workspace isn't trusted. smithy-language-server will start once you trust it.");
         context.subscriptions.push(
             vscode.workspace.onDidGrantWorkspaceTrust(() =>
-                activateInTrustedWorkspace(context).catch((err) =>
-                    logger.error(`smithy-language-server failed to start: ${err}`)
+                activateInTrustedWorkspace(context).catch((err: unknown) =>
+                    logger.error(`smithy-language-server failed to start: ${String(err)}`)
                 )
             )
         );
@@ -137,7 +137,9 @@ async function startClient(
 ): Promise<void> {
     if (client) {
         // dispose() throws if the client isn't running, for example because it failed to start.
-        await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
+        await client
+            .dispose()
+            .catch((err: unknown) => logger.warn(`Couldn't stop smithy-language-server: ${String(err)}`));
     }
     runningServer = undefined;
     updateVersionStatusBarItem();
@@ -201,12 +203,14 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
             const withVersion = changed.includes('smithy.server.version') ? ` with ${version}` : '';
-            logger.error(`Couldn't restart smithy-language-server${withVersion}: ${err}`);
+            logger.error(`Couldn't restart smithy-language-server${withVersion}: ${String(err)}`);
             if (!(err instanceof ShownError)) {
                 const action = withVersion
                     ? `switch Smithy Language Server to ${version}`
                     : 'restart Smithy Language Server';
-                vscode.window.showErrorMessage(`Couldn't ${action}: ${err instanceof Error ? err.message : err}`);
+                vscode.window.showErrorMessage(
+                    `Couldn't ${action}: ${err instanceof Error ? err.message : String(err)}`
+                );
             }
             return;
         }
@@ -229,8 +233,8 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server, resolvedVersion, versionSetting, executable).catch((err) =>
-            logger.error(`smithy-language-server failed to start: ${err}`)
+        await startClient(server, resolvedVersion, versionSetting, executable).catch((err: unknown) =>
+            logger.error(`smithy-language-server failed to start: ${String(err)}`)
         );
     });
 }

@@ -22,7 +22,7 @@
         "typescript/no-deprecated": "error",
         "typescript/no-misused-promises": "error",
         "typescript/only-throw-error": "error",
-        "typescript/restrict-template-expressions": "off",
-        "typescript/unbound-method": "off"
+        "typescript/unbound-method": "off",
+        "typescript/use-unknown-in-catch-callback-variable": "error"
     }
 }

@@ -316,7 +316,7 @@ async function runTestsWithWorkspaceTrust(options: TestOptions): Promise<void> {
     }
 }
 
-go().catch((err) => {
+go().catch((err: unknown) => {
     console.error('Test Failure');
     console.log(err);
     process.exit(1);
