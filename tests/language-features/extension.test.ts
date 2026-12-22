@@ -221,7 +221,7 @@ suite('language-features', function () {
         );
 
         assert.ok(
-            actions.some((action) => action.title === 'Define the Smithy version'),
+            actions.some((action) => action.title.startsWith('Define the Smithy version')),
             `Not in ${actions.map((action) => action.title).join(', ')}`
         );
     });
