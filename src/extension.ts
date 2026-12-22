@@ -25,9 +25,14 @@ import { getVersionStatus } from './status-bar.ts';
 
 let client: lsp.LanguageClient | undefined;
 
-// The running language server: its command, args, and initialization options, and its version if the
-// extension downloaded it.
-let runningServer: { launch: string; version: string | undefined } | undefined;
+// The running language server: its command, args, and initialization options, its version if the
+// extension downloaded it, and the smithy.server.version and smithy.server.executable values it was
+// started for.
+let runningServer:
+    | { launch: string; version: string | undefined; versionSetting: string; executable: string | undefined }
+    | undefined;
+
+let versionStatusBarItem: vscode.StatusBarItem;
 
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
@@ -88,8 +93,9 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
     // Start the client. This will also launch the server. Activation completes once the server has
     // initialized, so awaiting activation means the server is ready.
     await queueServerUpdate(async () => {
-        const { server, version } = await getServer(context, config.getServerVersion());
-        await startClient(server, version);
+        const versionSetting = config.getServerVersion();
+        const { server, version, executable } = await getServer(context, versionSetting);
+        await startClient(server, version, versionSetting, executable);
     });
 }
 
@@ -121,13 +127,20 @@ class SmithyLanguageClient extends lsp.LanguageClient {
 }
 
 // Stops the running language server, if any, and starts `server`, which runs `version` if the
-// extension downloaded it.
-async function startClient(server: lsp.Executable, version: string | undefined): Promise<void> {
+// extension downloaded it, or `executable` if it's smithy.server.executable. `versionSetting` is the
+// smithy.server.version value it's started for.
+async function startClient(
+    server: lsp.Executable,
+    version: string | undefined,
+    versionSetting: string,
+    executable: string | undefined
+): Promise<void> {
     if (client) {
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client.dispose().catch((err) => logger.warn(`Couldn't stop smithy-language-server: ${err}`));
     }
     runningServer = undefined;
+    updateVersionStatusBarItem();
 
     const initializationOptions = getInitializationOptions();
     const newClient: lsp.LanguageClient = new SmithyLanguageClient('smithy', 'Smithy', server, {
@@ -165,7 +178,8 @@ async function startClient(server: lsp.Executable, version: string | undefined):
         throw new Error('smithy-language-server exited while starting.');
     }
 
-    runningServer = { launch: launchOf(server, initializationOptions), version };
+    runningServer = { launch: launchOf(server, initializationOptions), version, versionSetting, executable };
+    updateVersionStatusBarItem();
 }
 
 // Restarts the language server if the settings resolve to a command or initialization options other
@@ -178,10 +192,11 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
 
         let server: lsp.Executable;
         let resolvedVersion: string | undefined;
+        let executable: string | undefined;
         try {
             // Download before stopping the running server, which keeps running if this fails.
             const languageServerVersion = restartVersion(changed, version, runningServer?.version);
-            ({ server, version: resolvedVersion } = await getServer(context, languageServerVersion));
+            ({ server, version: resolvedVersion, executable } = await getServer(context, languageServerVersion));
         } catch (err) {
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
@@ -196,16 +211,25 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             return;
         }
 
+        // Like its version, a restart for another setting keeps the setting the server was started for.
+        const versionSetting = restartVersion(changed, version, runningServer?.versionSetting);
         // getServer already logged the executable, if any.
         const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
-        if (launchOf(server, getInitializationOptions()) === runningServer?.launch && client?.isRunning()) {
+        if (
+            runningServer &&
+            launchOf(server, getInitializationOptions()) === runningServer.launch &&
+            client?.isRunning()
+        ) {
             logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
+            // For example, smithy.server.version changed to latest.release, which is the running version.
+            runningServer.versionSetting = versionSetting;
+            updateVersionStatusBarItem();
             return;
         }
 
         logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server, resolvedVersion).catch((err) =>
+        await startClient(server, resolvedVersion, versionSetting, executable).catch((err) =>
             logger.error(`smithy-language-server failed to start: ${err}`)
         );
     });
@@ -250,25 +274,36 @@ async function promptVersionPolicy(context: vscode.ExtensionContext): Promise<vo
 function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
     const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     item.command = 'smithy.toggleVersionPolicy';
+    versionStatusBarItem = item;
 
-    const update = () => {
-        const { text, tooltip } = getVersionStatus(config.getServerVersion());
-        item.text = text;
-        item.tooltip = tooltip;
-    };
-
-    update();
+    updateVersionStatusBarItem();
     item.show();
     context.subscriptions.push(item);
 
     // Update status bar when configuration changes
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
-            if (e.affectsConfiguration('smithy.server.version')) {
-                update();
+            if (e.affectsConfiguration('smithy.server.version') || e.affectsConfiguration('smithy.server.executable')) {
+                updateVersionStatusBarItem();
             }
         })
     );
+}
+
+// Shows the version that the running language server reports, or else the version that the
+// extension downloaded. Servers before 0.11.0 don't report their version.
+function updateVersionStatusBarItem(): void {
+    const item = versionStatusBarItem;
+    const running = runningServer && {
+        versionSetting: runningServer.versionSetting,
+        executable: runningServer.executable,
+        version: client?.isRunning()
+            ? (client.initializeResult?.serverInfo?.version ?? runningServer.version)
+            : undefined,
+    };
+    const { text, tooltip } = getVersionStatus(config.getServerVersion(), config.getServerExecutable(), running);
+    item.text = text;
+    item.tooltip = tooltip;
 }
 
 async function fetchAvailableVersions(): Promise<string[]> {
@@ -317,11 +352,12 @@ async function setServerVersion(version: string | undefined): Promise<void> {
 }
 
 // Returns the command that runs the language server `languageServerVersion` (an exact version, or
-// latest.release), and the version it runs if the extension downloaded it.
+// latest.release), and the version it runs if the extension downloaded it, or the
+// smithy.server.executable it runs.
 async function getServer(
     context: vscode.ExtensionContext,
     languageServerVersion: string
-): Promise<{ server: lsp.Executable; version?: string }> {
+): Promise<{ server: lsp.Executable; version?: string; executable?: string }> {
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
@@ -340,7 +376,7 @@ async function getServer(
             throw new ShownError(message);
         }
 
-        return { server: executableCommand(serverExecutable, environment) };
+        return { server: executableCommand(serverExecutable, environment), executable: serverExecutable };
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
