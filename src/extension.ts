@@ -1,16 +1,17 @@
 import { existsSync } from 'node:fs';
+
 import * as vscode from 'vscode';
 import * as lsp from 'vscode-languageclient/node';
 
 import * as config from './config.ts';
-import JarFileContentsProvider from './jar-file-contents.ts';
-import SelectorHandler from './selector.ts';
 import downloadLanguageServerIfRequired, {
     isSupportedVersion,
     MINIMUM_VERSION,
     parseReleasesFeed,
 } from './download-language-server.ts';
+import JarFileContentsProvider from './jar-file-contents.ts';
 import { logger } from './logger.ts';
+import SelectorHandler from './selector.ts';
 import {
     downloadedServerCommand,
     executableCommand,

@@ -1,6 +1,6 @@
+import * as assert from 'node:assert';
 import { cpSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as assert from 'node:assert';
 
 // Runs the language server with a Java installation outside its own directory.
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {

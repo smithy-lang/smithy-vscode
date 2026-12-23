@@ -1,5 +1,6 @@
-import { before, suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { before, suite, test } from 'node:test';
+
 import type {
     CodeAction,
     CompletionList,
@@ -14,6 +15,7 @@ import type {
     TextDocument,
     WorkspaceEdit,
 } from 'vscode';
+
 import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
 
 // Returns the position `offset` characters into the first occurrence of `text` in `doc`.

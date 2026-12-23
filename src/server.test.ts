@@ -1,7 +1,8 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { suite, test } from 'node:test';
+
 import {
     downloadedServerCommand,
     executableCommand,

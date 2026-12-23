@@ -1,6 +1,6 @@
+import * as assert from 'node:assert';
 import { cpSync, readdirSync, rmSync } from 'node:fs';
 import { basename, delimiter, resolve } from 'node:path';
-import * as assert from 'node:assert';
 
 // Runs the language server by name from a directory on PATH, outside the extension's install directory.
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {

@@ -1,7 +1,8 @@
-import { after, before, suite, test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import * as assert from 'node:assert';
 import { sep } from 'node:path';
+import { after, before, suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+
 import {
     getDocUri,
     RESTART_TIMEOUT_MS,

@@ -1,5 +1,6 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { suite, test } from 'node:test';
+
 import { getDocUri, RESTART_TIMEOUT_MS, waitFor, waitForServerStartup, vscode } from '../helper.ts';
 
 suite('diagnostics-minimum-severity-note', function () {

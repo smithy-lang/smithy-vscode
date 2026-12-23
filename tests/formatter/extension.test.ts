@@ -1,5 +1,7 @@
 import { suite, test } from 'node:test';
+
 import type { TextEdit } from 'vscode';
+
 import { getDocUri, waitFor, waitForServerStartup, vscode } from '../helper.ts';
 
 suite('formatter', function () {

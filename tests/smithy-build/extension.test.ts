@@ -1,6 +1,8 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { suite, test } from 'node:test';
+
 import type { Location, LocationLink } from 'vscode';
+
 import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
 
 suite('smithy-build', function () {

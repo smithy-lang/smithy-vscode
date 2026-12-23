@@ -1,5 +1,6 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { suite, test } from 'node:test';
+
 import { getDocUri, LATEST_RELEASE_TIMEOUT_MS, waitFor, vscode } from '../helper.ts';
 
 suite('server-version-unsupported', function () {

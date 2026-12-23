@@ -1,4 +1,3 @@
-import type { Uri } from 'vscode';
 import * as assert from 'node:assert';
 import { globSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -6,6 +5,8 @@ import { delimiter, dirname, relative, resolve } from 'node:path';
 import { run as runNodeTests } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { setTimeout } from 'node:timers/promises';
+
+import type { Uri } from 'vscode';
 
 // TODO: Replace with `import * as vscode from 'vscode'` once the engines.vscode floor supports it.
 // On VS Code 1.114.0, importing 'vscode' from an ES module hangs the extension host.

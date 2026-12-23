@@ -1,3 +1,4 @@
+import * as assert from 'node:assert';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -9,11 +10,11 @@ import {
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { suite, test, type TestContext } from 'node:test';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { finished } from 'node:stream/promises';
+import { suite, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -22,7 +23,6 @@ import {
     runTests,
     type TestOptions,
 } from '@vscode/test-electron';
-import * as assert from 'node:assert';
 
 // Each directory under tests/ with a workspace is a suite, which runs the *.test.ts files in its
 // directory against tests/<suite>/workspace. A suite can also have a settings.ts, whose default

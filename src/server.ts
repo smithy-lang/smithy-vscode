@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
+
 import type { Executable } from 'vscode-languageclient/node';
 
 // What running the language server depends on besides settings. Tests pass in Windows values on any OS.
