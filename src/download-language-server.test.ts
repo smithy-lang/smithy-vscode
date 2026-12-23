@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as assert from 'assert';
+import * as assert from 'node:assert';
 import downloadLanguageServerIfRequired, {
     newestInstalledVersion,
     parseChecksums,

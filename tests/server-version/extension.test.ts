@@ -1,6 +1,6 @@
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import * as assert from 'assert';
+import * as assert from 'node:assert';
 import {
     getDocUri,
     LATEST_RELEASE_TIMEOUT_MS,

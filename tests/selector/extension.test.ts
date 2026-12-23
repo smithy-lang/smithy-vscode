@@ -1,4 +1,4 @@
-import * as assert from 'assert';
+import * as assert from 'node:assert';
 import type { DecorationRenderOptions, Range, TextDocument, TextEditor, TextEditorDecorationType } from 'vscode';
 import { suite, test, type Mock, type TestContext } from 'node:test';
 import { getDocUri, waitForServerStartup, vscode } from '../helper.ts';

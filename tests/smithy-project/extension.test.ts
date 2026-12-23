@@ -1,5 +1,5 @@
 import { suite, test } from 'node:test';
-import * as assert from 'assert';
+import * as assert from 'node:assert';
 import type { Location, LocationLink } from 'vscode';
 import { getDocUri, waitForPublishedDiagnostics, vscode } from '../helper.ts';
 

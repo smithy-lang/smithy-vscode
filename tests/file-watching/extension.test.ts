@@ -1,6 +1,6 @@
 import { before, suite, test } from 'node:test';
-import * as assert from 'assert';
-import { rmSync, writeFileSync } from 'fs';
+import * as assert from 'node:assert';
+import { rmSync, writeFileSync } from 'node:fs';
 import type { Location, LocationLink, TextDocument, Uri } from 'vscode';
 import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
 
