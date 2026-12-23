@@ -150,12 +150,15 @@ suite('language-features', function () {
         );
 
         const edits = edit.get(mainUri);
+        const byLine = (a: [number, string], b: [number, string]) => a[0] - b[0];
         assert.deepStrictEqual(
-            edits.map((e) => [e.range.start.line, e.newText]).sort(),
-            [
-                [cityIdTarget.line, 'CityIdentifier'],
-                [cityIdDefinition.line, 'CityIdentifier'],
-            ].sort()
+            edits.map((e): [number, string] => [e.range.start.line, e.newText]).sort(byLine),
+            (
+                [
+                    [cityIdTarget.line, 'CityIdentifier'],
+                    [cityIdDefinition.line, 'CityIdentifier'],
+                ] satisfies [number, string][]
+            ).sort(byLine)
         );
     });
 

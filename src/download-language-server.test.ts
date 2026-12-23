@@ -41,11 +41,14 @@ async function install(installRoot: string, version: string): Promise<string> {
     return installDir;
 }
 
+// The URL that fetch requests for `input`.
+const urlOf = (input: string | URL | Request) => (input instanceof Request ? input.url : String(input));
+
 // Answers fetch requests for `${RELEASES_URL}/<path>` with `routes[path]`, and others with a 404.
 // Returns the mock, which is restored automatically when the test finishes.
 function stubReleases(t: TestContext, routes: Record<string, () => Response | Promise<Response>>) {
     return t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
-        const url = input.toString();
+        const url = urlOf(input);
         const route = url.startsWith(`${RELEASES_URL}/`) ? routes[url.slice(RELEASES_URL.length + 1)] : undefined;
         return route ? route() : new Response('Not Found', { status: 404, statusText: 'Not Found' });
     });
@@ -182,7 +185,7 @@ suite('downloadLanguageServerIfRequired', () => {
 
         assert.equal(server.version, '0.9.0');
         assert.deepEqual(
-            fetch.mock.calls.map((call) => call.arguments[0].toString()),
+            fetch.mock.calls.map((call) => urlOf(call.arguments[0])),
             [`${RELEASES_URL}/latest/download/VERSION`]
         );
     });
