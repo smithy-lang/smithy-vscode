@@ -1,6 +1,8 @@
-import { afterEach, before, suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { afterEach, before, suite, test } from 'node:test';
+
 import type { TextEditor } from 'vscode';
+
 import { getDocUri, vscode } from '../helper.ts';
 
 // Tests the snippets and language configuration that package.json contributes, which work without

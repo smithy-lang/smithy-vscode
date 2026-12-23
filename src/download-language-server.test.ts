@@ -1,10 +1,11 @@
-import { suite, test, type TestContext } from 'node:test';
+import * as assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as assert from 'node:assert';
+import { suite, test, type TestContext } from 'node:test';
+
 import downloadLanguageServerIfRequired, {
     newestInstalledVersion,
     parseChecksums,

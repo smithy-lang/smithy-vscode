@@ -1,7 +1,8 @@
-import { suite, test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+
 import { getDocUri, readSmithyLog, RESTART_TIMEOUT_MS, vscode, waitFor } from '../helper.ts';
 
 suite('server-executable-exits', function () {

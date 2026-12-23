@@ -1,5 +1,6 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { suite, test } from 'node:test';
+
 import { getDocUri, waitFor, vscode } from '../helper.ts';
 
 suite('java-home-missing', function () {

@@ -1,5 +1,6 @@
-import { suite, test } from 'node:test';
 import * as assert from 'node:assert';
+import { suite, test } from 'node:test';
+
 import { getVersionStatus } from './status-bar.ts';
 
 suite('getVersionStatus', () => {
