@@ -137,6 +137,42 @@ suite('server-version', function () {
         assert.ok(restarts.published);
     });
 
+    test('Should download the version again when Retry is clicked after a failed switch', async (t) => {
+        const since = restarts.stops;
+        // A supported version that was never released.
+        const checksumsUrl =
+            'https://github.com/smithy-lang/smithy-language-server/releases/download/0.8.99/checksums_sha256.txt';
+
+        // Restored automatically when the test finishes.
+        const fetch = globalThis.fetch;
+        const requested = t.mock.fn();
+        t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+            if (urlOf(input) === checksumsUrl) {
+                requested();
+            }
+            return fetch(input, init);
+        });
+        let shown = 0;
+        const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () =>
+            ++shown === 1 ? 'Retry' : undefined
+        );
+
+        await setVersion('0.8.99');
+        await waitFor('the retry to fail', () => showErrorMessage.mock.callCount() === 2, RESTART_TIMEOUT_MS);
+        const error = `Couldn't switch Smithy Language Server to 0.8.99: ${checksumsUrl} responded with 404: Not Found`;
+        assert.deepEqual(
+            showErrorMessage.mock.calls.map((call) => call.arguments),
+            [
+                [error, 'Retry', 'Show Output'],
+                [error, 'Retry', 'Show Output'],
+            ]
+        );
+        assert.equal(requested.mock.callCount(), 2);
+
+        assert.equal(restarts.stops, since);
+        assert.ok(restarts.published);
+    });
+
     test('Should keep the server running when changed back to its version after a failed switch', async () => {
         const since = restarts.stops;
         assert.ok(newestVersion);

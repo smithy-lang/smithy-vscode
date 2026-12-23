@@ -4,6 +4,7 @@
 
 - Changed the extension to log smithy-language-server's stdout when the server exits before it answers `initialize`, for example `ERROR: The directory ... does not contain a valid Java runtime for your platform.` from the launch script. The Smithy output channel already showed the server's stderr and exit code [#327](https://github.com/smithy-lang/smithy-vscode/pull/327)
 - Changed the language server status bar item to show the version that's running. smithy-language-server 0.11.0 and later report their version, which the status bar also shows for `smithy.server.executable`. For older servers, it shows the downloaded version [#338](https://github.com/smithy-lang/smithy-vscode/pull/338)
+- Added the error `Couldn't download Smithy Language Server {version}: {error}` when the extension can't download smithy-language-server, has no installed version to fall back to, and no server is running. Before, a failed download while activating appeared only in the extension host log. This error, `Couldn't switch Smithy Language Server to {version}: {error}` and `Couldn't restart Smithy Language Server: {error}` have Retry and Show Output buttons [#340](https://github.com/smithy-lang/smithy-vscode/pull/340)
 
 ## 0.12.0 (2026-12-17)
 

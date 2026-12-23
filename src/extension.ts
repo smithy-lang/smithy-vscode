@@ -51,9 +51,11 @@ export async function activate(context: vscode.ExtensionContext) {
         logger.info("The workspace isn't trusted. smithy-language-server will start once you trust it.");
         context.subscriptions.push(
             vscode.workspace.onDidGrantWorkspaceTrust(() =>
-                activateInTrustedWorkspace(context).catch((err: unknown) =>
-                    logger.error(`smithy-language-server failed to start: ${String(err)}`)
-                )
+                activateInTrustedWorkspace(context).catch((err: unknown) => {
+                    if (!(err instanceof ReportedError)) {
+                        logger.error(`smithy-language-server failed to start: ${String(err)}`);
+                    }
+                })
             )
         );
         return;
@@ -86,7 +88,7 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
                 'smithy.server.diagnostics.minimumSeverity',
             ].filter((setting) => e.affectsConfiguration(setting));
             if (changed.length > 0) {
-                restartServer(context, changed);
+                restartServer(context, changed, `${new Intl.ListFormat('en').format(changed)} changed`);
             }
         })
     );
@@ -95,9 +97,46 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
     // initialized, so awaiting activation means the server is ready.
     await queueServerUpdate(async () => {
         const versionSetting = config.getServerVersion();
-        const { server, version, executable } = await getServer(context, versionSetting);
+        let server: lsp.Executable;
+        let version: string | undefined;
+        let executable: string | undefined;
+        try {
+            ({ server, version, executable } = await getServer(context, versionSetting));
+        } catch (err) {
+            if (err instanceof ShownError) {
+                throw err;
+            }
+
+            // Shown here rather than in getServer, since restarts show their own error. Retry restarts
+            // the server like a smithy.server.version change, which keeps a server that a later change
+            // started if it runs the same version.
+            logger.error(`Couldn't download smithy-language-server ${versionSetting}: ${String(err)}`);
+            void showServerError(
+                `Couldn't download ${serverName(versionSetting)}: ${err instanceof Error ? err.message : String(err)}`,
+                () => {
+                    restartServer(context, ['smithy.server.version'], 'Retrying the smithy-language-server download');
+                }
+            );
+            throw new ReportedError(err instanceof Error ? err.message : String(err), { cause: err });
+        }
+
         await startClient(server, version, versionSetting, executable);
     });
+}
+
+// Shows `message` with a Retry button, which calls `retry`, and a button that shows the Smithy output channel.
+async function showServerError(message: string, retry: () => void): Promise<void> {
+    const choice = await vscode.window.showErrorMessage(message, 'Retry', 'Show Output');
+    if (choice === 'Retry') {
+        retry();
+    } else if (choice === 'Show Output') {
+        logger.show();
+    }
+}
+
+// How messages name the language server `version`, a smithy.server.version value.
+function serverName(version: string): string {
+    return version === LATEST_RELEASE ? 'the latest Smithy Language Server' : `Smithy Language Server ${version}`;
 }
 
 // Runs `update` once the language server's current start or restart, if any, finishes.
@@ -188,10 +227,11 @@ async function startClient(
 // Restarts the language server if the settings resolve to a command or initialization options other
 // than the running one's.
 // If a start or restart is running, restarts once it finishes, with the latest settings.
-function restartServer(context: vscode.ExtensionContext, changed: string[]): void {
+// Logs `message` when the restart runs.
+function restartServer(context: vscode.ExtensionContext, changed: string[], message: string): void {
     void queueServerUpdate(async () => {
         const version = config.getServerVersion();
-        logger.info(`${new Intl.ListFormat('en').format(changed)} changed`);
+        logger.info(message);
 
         let server: lsp.Executable;
         let resolvedVersion: string | undefined;
@@ -204,14 +244,27 @@ function restartServer(context: vscode.ExtensionContext, changed: string[]): voi
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
             const withVersion = changed.includes('smithy.server.version') ? ` with ${version}` : '';
-            logger.error(`Couldn't restart smithy-language-server${withVersion}: ${String(err)}`);
+            // With no server running, nothing is switched or restarted. getServer's other errors come
+            // from the download.
+            const downloadFailed = !runningServer && !(err instanceof ShownError);
+            logger.error(
+                downloadFailed
+                    ? `Couldn't download smithy-language-server ${version}: ${String(err)}`
+                    : `Couldn't restart smithy-language-server${withVersion}: ${String(err)}`
+            );
             if (!(err instanceof ShownError)) {
-                const action = withVersion
-                    ? `switch Smithy Language Server to ${version}`
-                    : 'restart Smithy Language Server';
-                vscode.window.showErrorMessage(
-                    `Couldn't ${action}: ${err instanceof Error ? err.message : String(err)}`
-                );
+                const action = downloadFailed
+                    ? `download ${serverName(version)}`
+                    : withVersion
+                      ? `switch Smithy Language Server to ${version}`
+                      : 'restart Smithy Language Server';
+                void showServerError(`Couldn't ${action}: ${err instanceof Error ? err.message : String(err)}`, () => {
+                    restartServer(
+                        context,
+                        changed,
+                        `Retrying the smithy-language-server ${downloadFailed ? 'download' : 'restart'}`
+                    );
+                });
             }
             return;
         }
@@ -249,6 +302,9 @@ function getInitializationOptions() {
 
 // An error that the extension has already shown to the user.
 class ShownError extends Error {}
+
+// An error that the extension has already logged and shown to the user.
+class ReportedError extends Error {}
 
 export function deactivate(): Thenable<void> | undefined {
     if (!client) {
