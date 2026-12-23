@@ -170,7 +170,7 @@ suite('language-features', function () {
 
         const names = symbols.flatMap((symbol) => [symbol.name, ...symbol.children.map((child) => child.name)]);
         for (const name of ['Cities', 'GetCity', 'CityId']) {
-            assert.ok(names.includes(name), `${name} not in ${names}`);
+            assert.ok(names.includes(name), `${name} not in ${names.join(', ')}`);
         }
     });
 
@@ -220,7 +220,7 @@ suite('language-features', function () {
 
         assert.ok(
             actions.some((action) => action.title === 'Define the Smithy version'),
-            `Not in ${actions.map((action) => action.title)}`
+            `Not in ${actions.map((action) => action.title).join(', ')}`
         );
     });
 

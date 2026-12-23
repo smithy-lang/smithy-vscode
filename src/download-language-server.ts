@@ -65,18 +65,18 @@ export default async function downloadLanguageServerIfRequired(
         if (!installed) {
             throw err;
         }
-        logger.warn(`Couldn't install the latest smithy-language-server, using ${installed}: ${err}`);
+        logger.warn(`Couldn't install the latest smithy-language-server, using ${installed}: ${String(err)}`);
         installDir = join(installRoot, installed);
     }
 
     try {
         await writeFile(join(installDir, `${IN_USE_PREFIX}${process.pid}`), '');
         // Not awaited, so pruning doesn't delay starting the server.
-        pruneInstalls(installRoot, basename(installDir), logger).catch((err) =>
-            logger.warn(`Couldn't delete old smithy-language-server versions: ${err}`)
+        pruneInstalls(installRoot, basename(installDir), logger).catch((err: unknown) =>
+            logger.warn(`Couldn't delete old smithy-language-server versions: ${String(err)}`)
         );
     } catch (err) {
-        logger.warn(`Couldn't mark ${installDir} as in use: ${err}`);
+        logger.warn(`Couldn't mark ${installDir} as in use: ${String(err)}`);
     }
 
     return {
@@ -130,8 +130,8 @@ async function installLanguageServer(installRoot: string, version: string, logge
             }
         }
     } finally {
-        await rm(tempDir, { recursive: true, force: true }).catch((err) =>
-            logger.warn(`Couldn't delete ${tempDir}: ${err}`)
+        await rm(tempDir, { recursive: true, force: true }).catch((err: unknown) =>
+            logger.warn(`Couldn't delete ${tempDir}: ${String(err)}`)
         );
     }
 
@@ -179,7 +179,7 @@ export async function pruneInstalls(installRoot: string, keep: string, logger: L
             await rm(dir, { recursive: true, force: true });
             logger.info(`Deleted ${join(installRoot, name)}`);
         } catch (err) {
-            logger.warn(`Couldn't delete ${dir}: ${err}`);
+            logger.warn(`Couldn't delete ${dir}: ${String(err)}`);
         }
     }
 }
