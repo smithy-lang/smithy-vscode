@@ -14,11 +14,30 @@ export interface RunningServer {
 // Returns the status bar item's text and tooltip for `running`, the running language server, if any, or
 // else for `configuredVersion` and `configuredExecutable`, the smithy.server.version and
 // smithy.server.executable settings. A server keeps running when switching it to other settings fails.
+// `stopReason`, if set, is why no server is running.
 export function getVersionStatus(
     configuredVersion: string,
     configuredExecutable?: string,
-    running?: RunningServer
+    running?: RunningServer,
+    stopReason?: string
 ): VersionStatus {
+    if (stopReason) {
+        let setting: string;
+        if (configuredExecutable) {
+            setting = `\nUsing smithy.server.executable (${configuredExecutable}).`;
+        } else {
+            setting =
+                configuredVersion === 'latest.release'
+                    ? '\nUsing the latest release. Click to pin a version.'
+                    : `\nPinned to v${configuredVersion}. Click to switch to latest.`;
+        }
+
+        return {
+            text: '$(error) Smithy LS',
+            tooltip: `Smithy Language Server isn't running: ${stopReason}${setting}`,
+        };
+    }
+
     const version = running ? running.versionSetting : configuredVersion;
     const executable = running ? running.executable : configuredExecutable;
     const runningVersion = running?.version;

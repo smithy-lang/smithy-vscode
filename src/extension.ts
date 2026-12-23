@@ -33,6 +33,12 @@ let runningServer:
     | { launch: string; version: string | undefined; versionSetting: string; executable: string | undefined }
     | undefined;
 
+// Why no language server is running, if it couldn't be set up or started, or it stopped.
+let stopReason: string | undefined;
+
+// Shows the client's state in the status bar item.
+let clientStateListener: vscode.Disposable | undefined;
+
 let versionStatusBarItem: vscode.StatusBarItem;
 
 // Settles once the language server's current start or restart, if any, finishes.
@@ -121,6 +127,9 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
         }
 
         await startClient(server, version, versionSetting, executable);
+    }).catch((err: unknown) => {
+        showStopReason(err);
+        throw err;
     });
 }
 
@@ -176,12 +185,15 @@ async function startClient(
     executable: string | undefined
 ): Promise<void> {
     if (client) {
+        // Otherwise the status bar item shows the server as stopped while it restarts.
+        clientStateListener?.dispose();
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client
             .dispose()
             .catch((err: unknown) => logger.warn(`Couldn't stop smithy-language-server: ${String(err)}`));
     }
     runningServer = undefined;
+    stopReason = undefined;
     updateVersionStatusBarItem();
 
     const initializationOptions = getInitializationOptions();
@@ -203,15 +215,31 @@ async function startClient(
         // with its own error. Restart only a server that was running.
         errorHandler: {
             error: (error, message, count) => defaultErrorHandler.error(error, message, count),
-            closed: () =>
-                newClient.isRunning()
-                    ? defaultErrorHandler.closed()
-                    : { action: lsp.CloseAction.DoNotRestart, handled: true },
+            closed: async () => {
+                if (!newClient.isRunning()) {
+                    return { action: lsp.CloseAction.DoNotRestart, handled: true };
+                }
+
+                const result = await defaultErrorHandler.closed();
+                // For example, the server crashed 5 times in the last 3 minutes.
+                closedMessage = result.message;
+                return result;
+            },
         },
     });
 
     const defaultErrorHandler = newClient.createDefaultErrorHandler();
+    let closedMessage: string | undefined;
     client = newClient;
+    // Shows the server as stopped if it fails to start, or if it crashes and isn't restarted.
+    clientStateListener = newClient.onDidChangeState(({ newState }) => {
+        if (newState === lsp.State.Starting || newState === lsp.State.Running) {
+            stopReason = undefined;
+        } else {
+            stopReason = closedMessage ?? 'smithy-language-server stopped. See the output for more information.';
+        }
+        updateVersionStatusBarItem();
+    });
     await client.start();
 
     // If the server exits while starting and isn't restarted, start() can resolve instead of rejecting,
@@ -266,6 +294,11 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
                     );
                 });
             }
+
+            // If no server is running, this is now why.
+            if (stopReason) {
+                showStopReason(err);
+            }
             return;
         }
 
@@ -287,10 +320,17 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
 
         logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server, resolvedVersion, versionSetting, executable).catch((err: unknown) =>
-            logger.error(`smithy-language-server failed to start: ${String(err)}`)
-        );
+        await startClient(server, resolvedVersion, versionSetting, executable).catch((err: unknown) => {
+            logger.error(`smithy-language-server failed to start: ${String(err)}`);
+            showStopReason(err);
+        });
     });
+}
+
+// Shows `err` in the status bar item as why no language server is running.
+function showStopReason(err: unknown): void {
+    stopReason = err instanceof Error ? err.message : String(err);
+    updateVersionStatusBarItem();
 }
 
 // The server reads these only when it starts.
@@ -362,7 +402,12 @@ function updateVersionStatusBarItem(): void {
             ? (client.initializeResult?.serverInfo?.version ?? runningServer.version)
             : undefined,
     };
-    const { text, tooltip } = getVersionStatus(config.getServerVersion(), config.getServerExecutable(), running);
+    const { text, tooltip } = getVersionStatus(
+        config.getServerVersion(),
+        config.getServerExecutable(),
+        running,
+        stopReason
+    );
     item.text = text;
     item.tooltip = tooltip;
 }
