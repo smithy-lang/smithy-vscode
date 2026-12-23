@@ -65,4 +65,35 @@ suite('getVersionStatus', () => {
             tooltip: 'Smithy Language Server: using v0.12.0, the latest release. Click to pin a version.',
         });
     });
+
+    test('Should show why the latest release is not running', () => {
+        assert.deepStrictEqual(getVersionStatus('latest.release', undefined, undefined, 'fetch failed'), {
+            text: '$(error) Smithy LS',
+            tooltip:
+                "Smithy Language Server isn't running: fetch failed\nUsing the latest release. Click to pin a version.",
+        });
+    });
+
+    test('Should show why a pinned version is not running', () => {
+        assert.deepStrictEqual(getVersionStatus('9.9.9', undefined, undefined, 'responded with 404'), {
+            text: '$(error) Smithy LS',
+            tooltip:
+                "Smithy Language Server isn't running: responded with 404\nPinned to v9.9.9. Click to switch to latest.",
+        });
+    });
+
+    test('Should show why the executable is not running', () => {
+        assert.deepStrictEqual(getVersionStatus('latest.release', executable, undefined, 'exited'), {
+            text: '$(error) Smithy LS',
+            tooltip:
+                "Smithy Language Server isn't running: exited\nUsing smithy.server.executable (/opt/lsp/bin/smithy-language-server).",
+        });
+    });
+
+    test('Should show why the server that was running stopped', () => {
+        assert.deepStrictEqual(getVersionStatus('latest.release', undefined, runningLatest, 'crashed'), {
+            text: '$(error) Smithy LS',
+            tooltip: "Smithy Language Server isn't running: crashed\nUsing the latest release. Click to pin a version.",
+        });
+    });
 });
