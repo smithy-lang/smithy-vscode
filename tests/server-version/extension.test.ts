@@ -44,10 +44,10 @@ suite('server-version', function () {
 
     // Answers requests for the releases feed with `respond`, and passes other requests through.
     // Restored automatically when the test finishes.
-    const stubReleasesFeed = (t: TestContext, respond: () => Promise<Response>) => {
+    const stubReleasesFeed = (t: TestContext, respond: (init?: RequestInit) => Promise<Response>) => {
         const fetch = globalThis.fetch;
         t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
-            urlOf(input) === releasesFeedUrl ? respond() : fetch(input, init)
+            urlOf(input) === releasesFeedUrl ? respond(init) : fetch(input, init)
         );
     };
 
@@ -234,13 +234,97 @@ suite('server-version', function () {
             assert.equal(getVersion(), LATEST_RELEASE);
         });
 
-        test('Should not open the picker when the releases feed lists no supported versions', async (t) => {
-            stubReleasesFeed(t, async () => new Response(feedOf(['0.3.0', '0.2.4'])));
-            t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+        test("Should show an error when the releases feed doesn't respond within 30 seconds", async (t) => {
+            // Rejects only when the request is aborted, like a connection that never responds.
+            stubReleasesFeed(
+                t,
+                (init) =>
+                    new Promise((_, reject) =>
+                        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+                    )
+            );
+            // Shortens the timeout, so the test doesn't wait 30 seconds.
+            const timeout = AbortSignal.timeout;
+            const timeoutMock = t.mock.method(AbortSignal, 'timeout', () => timeout(100));
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            // Without a timeout the command never finishes, so wait for the error instead of the command.
+            void vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            await waitFor('the error', () => showErrorMessage.mock.callCount() > 0, 5000);
+            assert.deepEqual(
+                timeoutMock.mock.calls.map((call) => call.arguments),
+                [[30_000]]
+            );
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+        });
+
+        test('Should show an error when the releases feed responds with an error status', async (t) => {
+            // A feed body, so the picker would open if the status were ignored.
+            stubReleasesFeed(
+                t,
+                async () => new Response(feedOf(['0.9.0']), { status: 503, statusText: 'Service Unavailable' })
+            );
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
             const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
 
             await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
             assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+            await waitFor(
+                'the fetch error in the Smithy log',
+                () =>
+                    readSmithyLog().includes(
+                        `Couldn't fetch or parse the smithy-language-server releases feed: Error: ${releasesFeedUrl} responded with 503: Service Unavailable`
+                    ),
+                RESTART_TIMEOUT_MS
+            );
+        });
+
+        test("Should show an error when the releases feed isn't well-formed XML", async (t) => {
+            // A feed cut off before its closing tag, like a response that ended early.
+            stubReleasesFeed(t, async () => new Response(feedOf(['0.9.0']).replace('</feed>', '')));
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+            const logLength = readSmithyLog().length;
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+            await waitFor(
+                'the parse error in the Smithy log',
+                () =>
+                    readSmithyLog()
+                        .slice(logLength)
+                        .includes("Couldn't fetch or parse the smithy-language-server releases feed:"),
+                RESTART_TIMEOUT_MS
+            );
+        });
+
+        test('Should not open the picker when the releases feed lists no supported versions', async (t) => {
+            stubReleasesFeed(t, async () => new Response(feedOf(['0.3.0', '0.2.4'])));
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Found no Smithy Language Server version 0.8.0 or later in GitHub releases.']
+            );
             assert.equal(getVersion(), LATEST_RELEASE);
         });
     });

@@ -281,7 +281,7 @@ async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
     return response;
 }
 
-async function fetchText(url: string): Promise<string> {
+export async function fetchText(url: string): Promise<string> {
     return (await fetchOk(url, { signal: AbortSignal.timeout(30_000) })).text();
 }
 

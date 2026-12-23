@@ -5,6 +5,7 @@ import * as lsp from 'vscode-languageclient/node';
 
 import * as config from './config.ts';
 import downloadLanguageServerIfRequired, {
+    fetchText,
     isSupportedVersion,
     MINIMUM_VERSION,
     parseReleasesFeed,
@@ -412,14 +413,15 @@ function updateVersionStatusBarItem(): void {
     item.tooltip = tooltip;
 }
 
-async function fetchAvailableVersions(): Promise<string[]> {
+// Returns undefined if the releases feed can't be fetched or isn't well-formed XML.
+async function fetchAvailableVersions(): Promise<string[] | undefined> {
     // Lists the 10 most recently published releases.
     const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
     try {
-        const response = await fetch(releasesFeedUrl);
-        return parseReleasesFeed(await response.text());
-    } catch {
-        return [];
+        return parseReleasesFeed(await fetchText(releasesFeedUrl));
+    } catch (err) {
+        logger.warn(`Couldn't fetch or parse the smithy-language-server releases feed: ${String(err)}`);
+        return undefined;
     }
 }
 
@@ -429,8 +431,15 @@ async function pickAndPinVersion(): Promise<void> {
         () => fetchAvailableVersions()
     );
 
-    if (versions.length === 0) {
+    if (!versions) {
         vscode.window.showErrorMessage('Could not fetch Smithy Language Server versions from GitHub releases.');
+        return;
+    }
+
+    if (versions.length === 0) {
+        vscode.window.showErrorMessage(
+            `Found no Smithy Language Server version ${MINIMUM_VERSION} or later in GitHub releases.`
+        );
         return;
     }
 
