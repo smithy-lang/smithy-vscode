@@ -314,6 +314,33 @@ suite('server-version', function () {
             );
         });
 
+        test("Should show an error when the releases feed isn't an Atom feed", async (t) => {
+            // An XHTML page, like a proxy's block page.
+            stubReleasesFeed(
+                t,
+                async () =>
+                    new Response('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Access denied</p></body></html>')
+            );
+            const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.deepEqual(
+                showErrorMessage.mock.calls.map((call) => call.arguments[0]),
+                ['Could not fetch Smithy Language Server versions from GitHub releases.']
+            );
+            assert.equal(getVersion(), LATEST_RELEASE);
+            await waitFor(
+                'the parse error in the Smithy log',
+                () =>
+                    readSmithyLog().includes(
+                        "Couldn't fetch or parse the smithy-language-server releases feed: Error: Expected an Atom feed, but the root element is <html>"
+                    ),
+                RESTART_TIMEOUT_MS
+            );
+        });
+
         test('Should not open the picker when the releases feed lists no supported versions', async (t) => {
             stubReleasesFeed(t, async () => new Response(feedOf(['0.3.0', '0.2.4'])));
             const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);

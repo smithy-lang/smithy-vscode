@@ -255,9 +255,13 @@ export function parseChecksums(text: string): Map<string, string> {
 }
 
 // Parses the releases feed into the supported versions it lists, newest first. Throws if `text` isn't
-// well-formed XML.
+// well-formed XML or isn't an Atom feed.
 export function parseReleasesFeed(text: string): string[] {
     const releasesFeed = new DOMParser().parseFromString(text, 'text/xml');
+    const rootTag = releasesFeed.documentElement?.tagName;
+    if (rootTag !== 'feed') {
+        throw new Error(`Expected an Atom feed, but the root element is <${rootTag}>`);
+    }
 
     // Each entry's id ends with the release tag, e.g. tag:github.com,2008:Repository/318516123/0.10.0.
     // Only versions with a release zip can be downloaded.

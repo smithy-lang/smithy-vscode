@@ -129,6 +129,14 @@ suite('parseReleasesFeed', () => {
     test('Should list no versions for a feed without entries', () => {
         assert.deepEqual(parseReleasesFeed(feedOf([])), []);
     });
+
+    test("Should throw for well-formed XML that isn't an Atom feed", () => {
+        // An XHTML page, like a proxy's block page.
+        const page = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Access denied</p></body></html>';
+        assert.throws(() => parseReleasesFeed(page), {
+            message: 'Expected an Atom feed, but the root element is <html>',
+        });
+    });
 });
 
 suite('downloadLanguageServerIfRequired', () => {

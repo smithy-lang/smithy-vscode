@@ -413,7 +413,7 @@ function updateVersionStatusBarItem(): void {
     item.tooltip = tooltip;
 }
 
-// Returns undefined if the releases feed can't be fetched or isn't well-formed XML.
+// Returns undefined if the releases feed can't be fetched or parsed.
 async function fetchAvailableVersions(): Promise<string[] | undefined> {
     // Lists the 10 most recently published releases.
     const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
