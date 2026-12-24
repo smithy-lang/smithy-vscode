@@ -43,10 +43,14 @@ suite('server-version-download-fails', function () {
         const ext = vscode.extensions.getExtension('smithy.smithy-vscode-extension');
         assert.ok(ext);
         assert.ok(!ext.isActive);
-        await assert.rejects(async () => ext.activate(), new RegExp(`${checksumsUrl} responded with 404`));
+        await assert.rejects(
+            async () => ext.activate(),
+            /smithy-language-server 0\.99\.0 has no GitHub release \(404 Not Found\)/
+        );
         await waitFor('the retry to fail', () => showErrorMessage.mock.callCount() === 2, RESTART_TIMEOUT_MS);
 
-        const error = `Couldn't download Smithy Language Server 0.99.0: ${checksumsUrl} responded with 404: Not Found`;
+        const error =
+            "Couldn't download Smithy Language Server 0.99.0: smithy-language-server 0.99.0 has no GitHub release (404 Not Found)";
         assert.deepEqual(
             showErrorMessage.mock.calls.map((call) => call.arguments),
             [
@@ -57,7 +61,7 @@ suite('server-version-download-fails', function () {
         assert.equal(requested.mock.callCount(), 2);
         await waitFor(
             'the download error in the Smithy log',
-            () => readSmithyLog().includes(`Couldn't download smithy-language-server 0.99.0: Error: ${checksumsUrl}`),
+            () => readSmithyLog().includes(`${checksumsUrl} responded with 404: Not Found`),
             RESTART_TIMEOUT_MS
         );
     });
