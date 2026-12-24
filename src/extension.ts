@@ -45,7 +45,12 @@ let versionStatusBarItem: vscode.StatusBarItem;
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
 
+// The extension's global state, which is shared by every window.
+let globalState: vscode.Memento;
+
 const VERSION_POLICY_PROMPTED_KEY = 'smithy.versionPolicyPrompted';
+// The versions that the version picker last fetched.
+const AVAILABLE_VERSIONS_KEY = 'smithy.availableVersions';
 const LATEST_RELEASE = 'latest.release';
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -72,6 +77,7 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Promise<void> {
+    globalState = context.globalState;
     void promptVersionPolicy(context);
     createVersionStatusBarItem(context);
     // Registered before getServer, so the status bar item still works if the server can't be set up.
@@ -425,11 +431,32 @@ async function fetchAvailableVersions(): Promise<string[] | undefined> {
     }
 }
 
+// Fetches the available versions, and stores them for the version picker unless there are none.
+async function fetchAndStoreAvailableVersions(): Promise<string[] | undefined> {
+    const versions = await fetchAvailableVersions();
+    if (versions?.length) {
+        await globalState
+            .update(AVAILABLE_VERSIONS_KEY, versions)
+            .then(undefined, (err: unknown) =>
+                logger.warn(`Couldn't store the smithy-language-server versions: ${String(err)}`)
+            );
+    }
+
+    return versions;
+}
+
 async function pickAndPinVersion(): Promise<void> {
-    const versions = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: 'Fetching available versions...' },
-        () => fetchAvailableVersions()
-    );
+    // Filtered again, since a newer extension may support fewer versions than the one that stored them.
+    let versions = globalState.get<string[]>(AVAILABLE_VERSIONS_KEY)?.filter(isSupportedVersion);
+    if (versions?.length) {
+        // Shows the stored versions right away, and fetches them again so the next pick lists newer releases.
+        void fetchAndStoreAvailableVersions();
+    } else {
+        versions = await vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Notification, title: 'Fetching available versions...' },
+            () => fetchAndStoreAvailableVersions()
+        );
+    }
 
     if (!versions) {
         vscode.window.showErrorMessage('Could not fetch Smithy Language Server versions from GitHub releases.');
