@@ -51,6 +51,8 @@ let globalState: vscode.Memento;
 const VERSION_POLICY_PROMPTED_KEY = 'smithy.versionPolicyPrompted';
 // The versions that the version picker last fetched.
 const AVAILABLE_VERSIONS_KEY = 'smithy.availableVersions';
+// The last attempt to resolve latest.release.
+const LATEST_VERSION_KEY = 'smithy.latestVersion';
 const LATEST_RELEASE = 'latest.release';
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -537,7 +539,12 @@ async function getServer(
     const { version, launchScript, classpath } = await downloadLanguageServerIfRequired(
         context.globalStorageUri.fsPath,
         languageServerVersion,
-        logger
+        logger,
+        {
+            extensionVersion: context.extension.packageJSON.version,
+            get: () => context.globalState.get(LATEST_VERSION_KEY),
+            update: (latestVersion) => context.globalState.update(LATEST_VERSION_KEY, latestVersion),
+        }
     );
     if (javaExecutable) {
         logger.info(`Using smithy-language-server ${version} with ${javaExecutable}`);
