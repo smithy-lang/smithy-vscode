@@ -1,13 +1,45 @@
 import * as assert from 'node:assert';
+import { cpSync, readdirSync, rmSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { after, before, mock, suite, test } from 'node:test';
 
-import type { LogOutputChannel } from 'vscode';
+import type { LogOutputChannel, StatusBarAlignment, StatusBarItem } from 'vscode';
 
 import { readSmithyLog, RESTART_TIMEOUT_MS, vscode, waitFor } from '../helper.ts';
 
 suite('server-version-download-fails', function () {
-    // The Smithy output channel, which the extension creates when the first test activates it.
+    // The Smithy output channel and the version status bar item, which the extension creates when the
+    // first test activates it, and every text the extension has set on the item.
     let smithyChannel: LogOutputChannel | undefined;
+    let statusBarItem: StatusBarItem | undefined;
+    const statusBarTexts: string[] = [];
+
+    // Waits for the status bar item to show the version of a downloaded server running for latest.release,
+    // in a text set after the first `since` texts.
+    const waitForLatestReleaseStatus = (since: number) =>
+        waitFor(
+            'the status bar item to show the version running for latest.release',
+            () => statusBarTexts.slice(since).some((text) => /^\$\((check|warning)\) Smithy LS v/.test(text)),
+            RESTART_TIMEOUT_MS
+        );
+
+    // The newest installed version, which latest.release falls back to, and its directory.
+    function newestInstalled(): { version: string; installDir: string } {
+        const installRoot = resolve(
+            process.env.USER_DATA_DIR!,
+            'User',
+            'globalStorage',
+            'smithy.smithy-vscode-extension',
+            'language-server'
+        );
+        const version = readdirSync(installRoot)
+            .filter((name) => /^\d+\.\d+\.\d+$/.test(name))
+            .sort(new Intl.Collator('en', { numeric: true }).compare)
+            .at(-1);
+        assert.ok(version, `no language server installed in ${installRoot}`);
+
+        return { version, installDir: resolve(installRoot, version) };
+    }
 
     before(() => {
         const createOutputChannel = vscode.window.createOutputChannel;
@@ -17,6 +49,24 @@ suite('server-version-download-fails', function () {
                 smithyChannel = channel;
             }
             return channel;
+        });
+
+        const createStatusBarItem = vscode.window.createStatusBarItem;
+        mock.method(vscode.window, 'createStatusBarItem', (alignment?: StatusBarAlignment, priority?: number) => {
+            const item = createStatusBarItem(alignment, priority);
+            statusBarItem = item;
+            return new Proxy(item, {
+                get: (target, property) => {
+                    const value: unknown = Reflect.get(target, property);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+                set: (target, property, value) => {
+                    if (property === 'text') {
+                        statusBarTexts.push(value);
+                    }
+                    return Reflect.set(target, property, value);
+                },
+            });
         });
     });
 
@@ -77,5 +127,128 @@ suite('server-version-download-fails', function () {
             .getConfiguration('smithy')
             .update('server.version', '0.99.1', vscode.ConfigurationTarget.Global);
         await waitFor('the Smithy output channel to be shown', () => show.mock.callCount() === 1, RESTART_TIMEOUT_MS);
+    });
+
+    test("Should show a warning after switching to the latest release when it can't be checked", async (t) => {
+        const installed = newestInstalled().version;
+
+        // Starts the installed version without a fallback, so switching to latest.release falls back to the
+        // running server without restarting it. The item shows the pinned version once the start begins,
+        // and the switch waits for the start to finish.
+        const pinned = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.version', installed, vscode.ConfigurationTarget.Global);
+        await waitFor(
+            `the status bar item to show v${installed}`,
+            () => statusBarTexts.slice(pinned).includes(`$(pin) Smithy LS v${installed}`),
+            RESTART_TIMEOUT_MS
+        );
+
+        // Restored automatically when the test finishes.
+        const fetch = globalThis.fetch;
+        t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) =>
+            (input instanceof Request ? input.url : input.toString()).endsWith('/releases/latest/download/VERSION')
+                ? Promise.resolve(new Response('', { status: 503, statusText: 'Service Unavailable' }))
+                : fetch(input, init)
+        );
+
+        const latest = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.version', undefined, vscode.ConfigurationTarget.Global);
+        await waitForLatestReleaseStatus(latest);
+
+        assert.ok(statusBarItem);
+        assert.deepEqual(
+            { text: statusBarItem.text, tooltip: statusBarItem.tooltip },
+            {
+                text: `$(warning) Smithy LS v${installed}`,
+                tooltip: `Smithy Language Server: couldn't check for the latest release, using installed v${installed}. The extension checks once every 24 hours. Click to pin a version.`,
+            }
+        );
+    });
+
+    test('Should keep the warning after a restart for another setting', async () => {
+        assert.ok(statusBarItem);
+        const { text, tooltip } = statusBarItem;
+        assert.match(text, /^\$\(warning\) /);
+
+        const restarted = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.diagnostics.minimumSeverity', 'NOTE', vscode.ConfigurationTarget.Global);
+        await waitForLatestReleaseStatus(restarted);
+
+        assert.deepEqual({ text: statusBarItem.text, tooltip: statusBarItem.tooltip }, { text, tooltip });
+    });
+
+    test("Should show a warning after removing smithy.server.executable when the latest release can't be checked", async (t) => {
+        assert.ok(statusBarItem);
+        const { version: installed, installDir } = newestInstalled();
+
+        // A copy outside the install directory, so the executable's launch differs from the downloaded
+        // server's, and removing the setting restarts the server.
+        const copy = resolve(process.env.USER_DATA_DIR!, 'server-executable');
+        rmSync(copy, { recursive: true, force: true });
+        cpSync(installDir, copy, {
+            recursive: true,
+            // Skip the extension's markers for running servers.
+            filter: (source) => !basename(source).startsWith('.in-use-'),
+        });
+        t.after(() => rmSync(copy, { recursive: true, force: true }));
+
+        // Starts the executable from a pinned version, so the executable's server has no fallback.
+        const pinned = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.version', installed, vscode.ConfigurationTarget.Global);
+        await waitFor(
+            `the status bar item to show v${installed}`,
+            () => statusBarTexts.slice(pinned).includes(`$(pin) Smithy LS v${installed}`),
+            RESTART_TIMEOUT_MS
+        );
+
+        const executable = resolve(
+            copy,
+            'bin',
+            process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server'
+        );
+        const started = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.executable', executable, vscode.ConfigurationTarget.Global);
+        await waitFor(
+            'the status bar item to show the executable running',
+            () => statusBarTexts.slice(started).some((text) => text.startsWith('$(gear) Smithy LS v')),
+            RESTART_TIMEOUT_MS
+        );
+
+        // The executable keeps running for latest.release. Wait for that before removing the executable,
+        // which otherwise restarts with both settings changed. The status bar item doesn't change, so
+        // wait for the log.
+        const alreadyRunning = 'smithy-language-server is already running, not restarting it';
+        const count = () => readSmithyLog().split(alreadyRunning).length;
+        const logged = count();
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.version', undefined, vscode.ConfigurationTarget.Global);
+        await waitFor('the executable to keep running', () => count() > logged, RESTART_TIMEOUT_MS);
+
+        // The switch test's check failed less than 24 hours ago, so latest.release falls back without
+        // checking again.
+        const removed = statusBarTexts.length;
+        await vscode.workspace
+            .getConfiguration('smithy')
+            .update('server.executable', undefined, vscode.ConfigurationTarget.Global);
+        await waitForLatestReleaseStatus(removed);
+
+        assert.deepEqual(
+            { text: statusBarItem.text, tooltip: statusBarItem.tooltip },
+            {
+                text: `$(warning) Smithy LS v${installed}`,
+                tooltip: `Smithy Language Server: couldn't check for the latest release, using installed v${installed}. The extension checks once every 24 hours. Click to pin a version.`,
+            }
+        );
     });
 });

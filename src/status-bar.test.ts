@@ -8,6 +8,9 @@ suite('getVersionStatus', () => {
     const runningLatest = { versionSetting: 'latest.release', executable: undefined, version: '0.12.0' };
     const runningPinned = { versionSetting: '0.11.0', executable: undefined, version: '0.11.0' };
     const runningExecutable = { versionSetting: 'latest.release', executable, version: '0.12.0' };
+    // The latest release runs an installed version after checking for or downloading the latest release failed.
+    const runningAfterFailedCheck = { ...runningLatest, version: '0.11.0', fallback: {} };
+    const runningAfterFailedDownload = { ...runningLatest, version: '0.11.0', fallback: { latestVersion: '0.12.0' } };
 
     test('Should show the latest release', () => {
         assert.deepStrictEqual(getVersionStatus('latest.release'), {
@@ -63,6 +66,22 @@ suite('getVersionStatus', () => {
         assert.deepStrictEqual(getVersionStatus('latest.release', executable, runningLatest), {
             text: '$(check) Smithy LS v0.12.0 (latest)',
             tooltip: 'Smithy Language Server: using v0.12.0, the latest release. Click to pin a version.',
+        });
+    });
+
+    test("Should show the installed version that is running when the latest release couldn't be checked", () => {
+        assert.deepStrictEqual(getVersionStatus('latest.release', undefined, runningAfterFailedCheck), {
+            text: '$(warning) Smithy LS v0.11.0',
+            tooltip:
+                "Smithy Language Server: couldn't check for the latest release, using installed v0.11.0. The extension checks once every 24 hours. Click to pin a version.",
+        });
+    });
+
+    test("Should show the installed version that is running when the latest release couldn't be downloaded", () => {
+        assert.deepStrictEqual(getVersionStatus('latest.release', undefined, runningAfterFailedDownload), {
+            text: '$(warning) Smithy LS v0.11.0',
+            tooltip:
+                "Smithy Language Server: couldn't download v0.12.0, using installed v0.11.0. Reload window to retry. Click to pin a version.",
         });
     });
 

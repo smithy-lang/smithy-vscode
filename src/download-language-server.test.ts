@@ -198,6 +198,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, '0.10.0');
+        assert.equal(server.fallback, undefined);
     });
 
     test('Should use an installed pinned version without fetching', async (t) => {
@@ -239,8 +240,10 @@ suite('downloadLanguageServerIfRequired', () => {
 
         latest = '0.10.0';
         t.mock.timers.tick(DAY_MS - 1);
+        const stored = await download();
 
-        assert.equal((await download()).version, '0.9.0');
+        assert.equal(stored.version, '0.9.0');
+        assert.equal(stored.fallback, undefined);
         assert.equal(version.mock.callCount(), 1);
 
         t.mock.timers.tick(1);
@@ -259,18 +262,25 @@ suite('downloadLanguageServerIfRequired', () => {
         t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
         const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
-        assert.equal((await download()).version, MINIMUM_VERSION);
+        const fetchFailed = await download();
+
+        assert.equal(fetchFailed.version, MINIMUM_VERSION);
+        assert.deepEqual(fetchFailed.fallback, {});
         assert.equal(version.mock.callCount(), 1);
 
         latest = minorAfterMinimum(1);
         t.mock.timers.tick(DAY_MS - 1);
+        const stored = await download();
 
-        assert.equal((await download()).version, MINIMUM_VERSION);
+        assert.equal(stored.version, MINIMUM_VERSION);
+        assert.deepEqual(stored.fallback, {});
         assert.equal(version.mock.callCount(), 1);
 
         t.mock.timers.tick(1);
+        const latestServer = await download();
 
-        assert.equal((await download()).version, minorAfterMinimum(1));
+        assert.equal(latestServer.version, minorAfterMinimum(1));
+        assert.equal(latestServer.fallback, undefined);
         assert.equal(version.mock.callCount(), 2);
     });
 
@@ -360,6 +370,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
         assert.equal(server.version, MINIMUM_VERSION);
+        assert.deepEqual(server.fallback, {});
         assert.ok(store.get(), 'the attempt should be stored');
         assert.equal(store.get()?.version, undefined);
     });
@@ -373,6 +384,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
         assert.equal(server.version, MINIMUM_VERSION);
+        assert.deepEqual(server.fallback, {});
         assert.equal(fetch.mock.callCount(), 0);
     });
 
@@ -455,6 +467,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, MINIMUM_VERSION);
+        assert.deepEqual(server.fallback, {});
     });
 
     test('Should use the newest installed version for latest.release when the zip download fails', async (t) => {
@@ -470,6 +483,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, MINIMUM_VERSION);
+        assert.deepEqual(server.fallback, { latestVersion: latest });
         assert.deepEqual(await readdir(join(storage, 'language-server')), [MINIMUM_VERSION]);
     });
 
