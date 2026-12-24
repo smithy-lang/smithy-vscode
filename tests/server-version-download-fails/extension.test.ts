@@ -24,7 +24,7 @@ suite('server-version-download-fails', function () {
 
     test("Should show an error with a Retry button when the language server can't be downloaded", async (t) => {
         const checksumsUrl =
-            'https://github.com/smithy-lang/smithy-language-server/releases/download/0.8.99/checksums_sha256.txt';
+            'https://github.com/smithy-lang/smithy-language-server/releases/download/0.99.0/checksums_sha256.txt';
 
         // Restored automatically when the test finishes.
         const fetch = globalThis.fetch;
@@ -46,7 +46,7 @@ suite('server-version-download-fails', function () {
         await assert.rejects(async () => ext.activate(), new RegExp(`${checksumsUrl} responded with 404`));
         await waitFor('the retry to fail', () => showErrorMessage.mock.callCount() === 2, RESTART_TIMEOUT_MS);
 
-        const error = `Couldn't download Smithy Language Server 0.8.99: ${checksumsUrl} responded with 404: Not Found`;
+        const error = `Couldn't download Smithy Language Server 0.99.0: ${checksumsUrl} responded with 404: Not Found`;
         assert.deepEqual(
             showErrorMessage.mock.calls.map((call) => call.arguments),
             [
@@ -57,7 +57,7 @@ suite('server-version-download-fails', function () {
         assert.equal(requested.mock.callCount(), 2);
         await waitFor(
             'the download error in the Smithy log',
-            () => readSmithyLog().includes(`Couldn't download smithy-language-server 0.8.99: Error: ${checksumsUrl}`),
+            () => readSmithyLog().includes(`Couldn't download smithy-language-server 0.99.0: Error: ${checksumsUrl}`),
             RESTART_TIMEOUT_MS
         );
     });
@@ -71,7 +71,7 @@ suite('server-version-download-fails', function () {
 
         await vscode.workspace
             .getConfiguration('smithy')
-            .update('server.version', '0.8.98', vscode.ConfigurationTarget.Global);
+            .update('server.version', '0.99.1', vscode.ConfigurationTarget.Global);
         await waitFor('the Smithy output channel to be shown', () => show.mock.callCount() === 1, RESTART_TIMEOUT_MS);
     });
 });

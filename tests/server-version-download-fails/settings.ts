@@ -1,5 +1,5 @@
-// Pins smithy.server.version to a supported version that was never released, so its download fails
-// and activation fails.
+// Pins smithy.server.version to a version that was never released, and is well above the minimum, so
+// the extension tries to download it and activation fails.
 export default function settings() {
-    return { 'smithy.server.version': '0.8.99' };
+    return { 'smithy.server.version': '0.99.0' };
 }
