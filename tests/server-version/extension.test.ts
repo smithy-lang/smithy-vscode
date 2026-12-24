@@ -329,12 +329,23 @@ suite('server-version', function () {
         assert.ok(restarts.published);
     });
 
-    test('Should keep the server running when the status bar switches from the latest version to latest.release', async () => {
+    test('Should keep the server running without fetching VERSION when the status bar switches from the latest version to latest.release', async (t) => {
         const since = restarts.stops;
+        // Restored automatically when the test finishes.
+        const fetch = globalThis.fetch;
+        const versionRequested = t.mock.fn();
+        t.mock.method(globalThis, 'fetch', (input: string | URL | Request, init?: RequestInit) => {
+            if (urlOf(input).endsWith('/releases/latest/download/VERSION')) {
+                versionRequested();
+            }
+            return fetch(input, init);
+        });
         // Pinned to the newest version, so this switches to latest.release without opening the picker.
         await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), LATEST_RELEASE);
         await setTimeout(3000);
+        // The first test resolved latest.release less than 24 hours ago.
+        assert.equal(versionRequested.mock.callCount(), 0);
         assert.equal(restarts.stops, since);
         assert.ok(restarts.published);
     });

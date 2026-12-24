@@ -12,6 +12,8 @@ import downloadLanguageServerIfRequired, {
     parseReleasesFeed,
     platformName,
     pruneInstalls,
+    type LatestVersion,
+    type LatestVersionStore,
 } from './download-language-server.ts';
 
 const RELEASES_URL = 'https://github.com/smithy-lang/smithy-language-server/releases';
@@ -32,6 +34,15 @@ async function storageDir(t: TestContext): Promise<string> {
     // maxRetries, because pruning isn't awaited and may still be reading the directory.
     t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
     return dir;
+}
+
+// Returns a store holding `stored`, the last attempt to resolve latest.release, if any.
+function newStore(stored?: LatestVersion): LatestVersionStore {
+    return {
+        extensionVersion: '0.12.0',
+        get: () => stored,
+        update: async (latestVersion) => void (stored = latestVersion),
+    };
 }
 
 // Creates an installed `version` under `installRoot`.
@@ -144,7 +155,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const storage = await storageDir(t);
         stubReleases(t, release('0.9.0'));
 
-        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore());
 
         const installDir = join(storage, 'language-server', '0.9.0');
         assert.equal(server.version, '0.9.0');
@@ -157,7 +168,7 @@ suite('downloadLanguageServerIfRequired', () => {
         const storage = await storageDir(t);
         stubReleases(t, release('0.9.0'));
 
-        const { launchScript } = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+        const { launchScript } = await downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore());
 
         const libDir = join(storage, 'language-server', '0.9.0', 'lib');
         assert.equal((await stat(launchScript)).mode & 0o777, 0o755);
@@ -169,7 +180,7 @@ suite('downloadLanguageServerIfRequired', () => {
         await install(join(storage, 'language-server'), '0.9.0');
         stubReleases(t, { 'latest/download/VERSION': () => new Response('0.10.0\n'), ...release('0.10.0') });
 
-        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, '0.10.0');
     });
@@ -179,7 +190,7 @@ suite('downloadLanguageServerIfRequired', () => {
         await install(join(storage, 'language-server'), '0.9.0');
         const fetch = stubReleases(t, {});
 
-        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore());
 
         assert.equal(server.version, '0.9.0');
         assert.equal(fetch.mock.callCount(), 0);
@@ -190,7 +201,7 @@ suite('downloadLanguageServerIfRequired', () => {
         await install(join(storage, 'language-server'), '0.9.0');
         const fetch = stubReleases(t, { 'latest/download/VERSION': () => new Response('0.9.0\n') });
 
-        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, '0.9.0');
         assert.deepEqual(
@@ -199,12 +210,178 @@ suite('downloadLanguageServerIfRequired', () => {
         );
     });
 
+    test('Should use the stored version for latest.release for 24 hours without fetching VERSION', async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        let latest = '0.9.0';
+        const version = t.mock.fn(() => new Response(`${latest}\n`));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0'), ...release('0.10.0') });
+        t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+        const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal((await download()).version, '0.9.0');
+        assert.equal(version.mock.callCount(), 1);
+
+        latest = '0.10.0';
+        t.mock.timers.tick(DAY_MS - 1);
+
+        assert.equal((await download()).version, '0.9.0');
+        assert.equal(version.mock.callCount(), 1);
+
+        t.mock.timers.tick(1);
+
+        assert.equal((await download()).version, '0.10.0');
+        assert.equal(version.mock.callCount(), 2);
+    });
+
+    test("Should use the newest installed version for latest.release for 24 hours without fetching VERSION after it couldn't be fetched", async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        await install(join(storage, 'language-server'), '0.9.0');
+        let latest: string | undefined;
+        const version = t.mock.fn(() => (latest ? new Response(`${latest}\n`) : new Response('', { status: 500 })));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.10.0') });
+        t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+        const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal((await download()).version, '0.9.0');
+        assert.equal(version.mock.callCount(), 1);
+
+        latest = '0.10.0';
+        t.mock.timers.tick(DAY_MS - 1);
+
+        assert.equal((await download()).version, '0.9.0');
+        assert.equal(version.mock.callCount(), 1);
+
+        t.mock.timers.tick(1);
+
+        assert.equal((await download()).version, '0.10.0');
+        assert.equal(version.mock.callCount(), 2);
+    });
+
+    test('Should fetch VERSION again for latest.release after the extension is updated', async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        let latest = '0.9.0';
+        const version = t.mock.fn(() => new Response(`${latest}\n`));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0'), ...release('0.10.0') });
+
+        await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+        latest = '0.10.0';
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, {
+            ...store,
+            extensionVersion: '0.13.0',
+        });
+
+        assert.equal(server.version, '0.10.0');
+        assert.equal(version.mock.callCount(), 2);
+    });
+
+    test('Should fetch VERSION again for latest.release after a newer version is pinned', async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        let latest = '0.9.0';
+        const version = t.mock.fn(() => new Response(`${latest}\n`));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0'), ...release('0.10.0') });
+
+        await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+        latest = '0.10.0';
+        await downloadLanguageServerIfRequired(storage, '0.10.0', logger, store);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal(server.version, '0.10.0');
+        assert.equal(version.mock.callCount(), 2);
+    });
+
+    test('Should keep the stored latest.release version after starting a newer pinned version that is already installed', async (t) => {
+        const storage = await storageDir(t);
+        await install(join(storage, 'language-server'), '0.11.0');
+        const store = newStore({ version: '0.10.0', attemptedAt: Date.now(), extensionVersion: '0.12.0' });
+        stubReleases(t, {});
+
+        await downloadLanguageServerIfRequired(storage, '0.11.0', logger, store);
+
+        assert.equal(store.get()?.version, '0.10.0');
+    });
+
+    test('Should use the stored version for latest.release after an older version is pinned', async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        const version = t.mock.fn(() => new Response('0.10.0\n'));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0'), ...release('0.10.0') });
+
+        await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+        await downloadLanguageServerIfRequired(storage, '0.9.0', logger, store);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal(server.version, '0.10.0');
+        assert.equal(version.mock.callCount(), 1);
+    });
+
+    test('Should fetch VERSION again for latest.release when the last attempt is in the future', async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        let latest = '0.9.0';
+        const version = t.mock.fn(() => new Response(`${latest}\n`));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0'), ...release('0.10.0') });
+        const now = Date.now();
+        t.mock.timers.enable({ apis: ['Date'], now });
+        const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        await download();
+        latest = '0.10.0';
+        t.mock.timers.setTime(now - 1);
+
+        assert.equal((await download()).version, '0.10.0');
+        assert.equal(version.mock.callCount(), 2);
+    });
+
+    test("Should store no version for latest.release when VERSION isn't an exact version", async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        await install(join(storage, 'language-server'), '0.9.0');
+        stubReleases(t, { 'latest/download/VERSION': () => new Response('nightly\n') });
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal(server.version, '0.9.0');
+        assert.ok(store.get(), 'the attempt should be stored');
+        assert.equal(store.get()?.version, undefined);
+    });
+
+    test("Should use the newest installed version for latest.release when the stored version isn't an exact version", async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore({ version: 'nightly', attemptedAt: Date.now(), extensionVersion: '0.12.0' });
+        await install(join(storage, 'language-server'), '0.9.0');
+        const fetch = stubReleases(t, {});
+
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        assert.equal(server.version, '0.9.0');
+        assert.equal(fetch.mock.callCount(), 0);
+    });
+
+    test("Should fetch VERSION again for latest.release when it couldn't be fetched and nothing is installed", async (t) => {
+        const storage = await storageDir(t);
+        const store = newStore();
+        let latest: string | undefined;
+        const version = () => (latest ? new Response(`${latest}\n`) : new Response('', { status: 500 }));
+        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.9.0') });
+        const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
+
+        await assert.rejects(download(), /responded with 500/);
+
+        latest = '0.9.0';
+
+        assert.equal((await download()).version, '0.9.0');
+    });
+
     test('Should throw and leave no install directory on a checksum mismatch', async (t) => {
         const storage = await storageDir(t);
         stubReleases(t, release('0.9.0', 'f'.repeat(64)));
 
         await assert.rejects(
-            downloadLanguageServerIfRequired(storage, '0.9.0', logger),
+            downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore()),
             new RegExp(`Checksum mismatch for ${asset}`)
         );
 
@@ -219,7 +396,7 @@ suite('downloadLanguageServerIfRequired', () => {
         });
 
         await assert.rejects(
-            downloadLanguageServerIfRequired(storage, '0.9.0', logger),
+            downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore()),
             /smithy-language-server 0.9.0 has no release zip for this platform/
         );
 
@@ -232,7 +409,7 @@ suite('downloadLanguageServerIfRequired', () => {
         stubReleases(t, {});
 
         await assert.rejects(
-            downloadLanguageServerIfRequired(storage, '0.99.0', logger),
+            downloadLanguageServerIfRequired(storage, '0.99.0', logger, newStore()),
             new RegExp(`${RELEASES_URL}/download/0.99.0/checksums_sha256.txt responded with 404`)
         );
 
@@ -244,7 +421,7 @@ suite('downloadLanguageServerIfRequired', () => {
         await install(join(storage, 'language-server'), '0.9.0');
         stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
 
-        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, '0.9.0');
     });
@@ -258,7 +435,7 @@ suite('downloadLanguageServerIfRequired', () => {
             [`download/0.10.0/${asset}`]: () => new Response('', { status: 500 }),
         });
 
-        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger);
+        const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
         assert.equal(server.version, '0.9.0');
         assert.deepEqual(await readdir(join(storage, 'language-server')), ['0.9.0']);
@@ -268,7 +445,10 @@ suite('downloadLanguageServerIfRequired', () => {
         const storage = await storageDir(t);
         stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
 
-        await assert.rejects(downloadLanguageServerIfRequired(storage, 'latest.release', logger), /responded with 500/);
+        await assert.rejects(
+            downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore()),
+            /responded with 500/
+        );
     });
 
     test('Should use the version that another window finished downloading first', async (t) => {
@@ -283,7 +463,7 @@ suite('downloadLanguageServerIfRequired', () => {
             },
         });
 
-        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger);
+        const server = await downloadLanguageServerIfRequired(storage, '0.9.0', logger, newStore());
 
         assert.equal(server.version, '0.9.0');
         assert.ok((await readdir(join(installRoot, '0.9.0'))).includes('other-window'));
