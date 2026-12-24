@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 
 import downloadLanguageServerIfRequired, {
+    compareVersions,
+    MINIMUM_VERSION,
     newestInstalledVersion,
     parseChecksums,
     parseReleasesFeed,
@@ -74,10 +76,22 @@ function release(version: string, sha256 = zipSha256): Record<string, () => Resp
     };
 }
 
+// The version `n` minor versions after MINIMUM_VERSION, such as 0.9.0 for 1 when the minimum is 0.8.0.
+function minorAfterMinimum(n: number): string {
+    const [major, minor] = MINIMUM_VERSION.split('.');
+    return `${major}.${Number(minor) + n}.0`;
+}
+
 // A pid that no process uses.
 function exitedPid(): number {
     return spawnSync(process.execPath, ['-e', '']).pid!;
 }
+
+suite('compareVersions', () => {
+    test('Should sort versions by their numbers', () => {
+        assert.deepEqual(['0.10.0', '0.9.0', '0.8.0'].sort(compareVersions), ['0.8.0', '0.9.0', '0.10.0']);
+    });
+});
 
 suite('platformName', () => {
     test('Should name the zip for each supported platform', () => {
@@ -130,10 +144,11 @@ suite('parseReleasesFeed', () => {
     }
 
     test('Should list the supported versions, newest first', () => {
-        assert.deepEqual(parseReleasesFeed(feedOf(['0.9.0', '0.10.0', 'nightly', '0.7.0', '0.8.0'])), [
-            '0.10.0',
-            '0.9.0',
-            '0.8.0',
+        const tags = [minorAfterMinimum(1), minorAfterMinimum(2), 'nightly', '0.7.0', MINIMUM_VERSION];
+        assert.deepEqual(parseReleasesFeed(feedOf(tags)), [
+            minorAfterMinimum(2),
+            minorAfterMinimum(1),
+            MINIMUM_VERSION,
         ]);
     });
 
@@ -237,25 +252,25 @@ suite('downloadLanguageServerIfRequired', () => {
     test("Should use the newest installed version for latest.release for 24 hours without fetching VERSION after it couldn't be fetched", async (t) => {
         const storage = await storageDir(t);
         const store = newStore();
-        await install(join(storage, 'language-server'), '0.9.0');
+        await install(join(storage, 'language-server'), MINIMUM_VERSION);
         let latest: string | undefined;
         const version = t.mock.fn(() => (latest ? new Response(`${latest}\n`) : new Response('', { status: 500 })));
-        stubReleases(t, { 'latest/download/VERSION': version, ...release('0.10.0') });
+        stubReleases(t, { 'latest/download/VERSION': version, ...release(minorAfterMinimum(1)) });
         t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
         const download = () => downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
-        assert.equal((await download()).version, '0.9.0');
+        assert.equal((await download()).version, MINIMUM_VERSION);
         assert.equal(version.mock.callCount(), 1);
 
-        latest = '0.10.0';
+        latest = minorAfterMinimum(1);
         t.mock.timers.tick(DAY_MS - 1);
 
-        assert.equal((await download()).version, '0.9.0');
+        assert.equal((await download()).version, MINIMUM_VERSION);
         assert.equal(version.mock.callCount(), 1);
 
         t.mock.timers.tick(1);
 
-        assert.equal((await download()).version, '0.10.0');
+        assert.equal((await download()).version, minorAfterMinimum(1));
         assert.equal(version.mock.callCount(), 2);
     });
 
@@ -339,12 +354,12 @@ suite('downloadLanguageServerIfRequired', () => {
     test("Should store no version for latest.release when VERSION isn't an exact version", async (t) => {
         const storage = await storageDir(t);
         const store = newStore();
-        await install(join(storage, 'language-server'), '0.9.0');
+        await install(join(storage, 'language-server'), MINIMUM_VERSION);
         stubReleases(t, { 'latest/download/VERSION': () => new Response('nightly\n') });
 
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
-        assert.equal(server.version, '0.9.0');
+        assert.equal(server.version, MINIMUM_VERSION);
         assert.ok(store.get(), 'the attempt should be stored');
         assert.equal(store.get()?.version, undefined);
     });
@@ -352,12 +367,12 @@ suite('downloadLanguageServerIfRequired', () => {
     test("Should use the newest installed version for latest.release when the stored version isn't an exact version", async (t) => {
         const storage = await storageDir(t);
         const store = newStore({ version: 'nightly', attemptedAt: Date.now(), extensionVersion: '0.12.0' });
-        await install(join(storage, 'language-server'), '0.9.0');
+        await install(join(storage, 'language-server'), MINIMUM_VERSION);
         const fetch = stubReleases(t, {});
 
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, store);
 
-        assert.equal(server.version, '0.9.0');
+        assert.equal(server.version, MINIMUM_VERSION);
         assert.equal(fetch.mock.callCount(), 0);
     });
 
@@ -418,27 +433,28 @@ suite('downloadLanguageServerIfRequired', () => {
 
     test("Should use the newest installed version for latest.release when VERSION can't be fetched", async (t) => {
         const storage = await storageDir(t);
-        await install(join(storage, 'language-server'), '0.9.0');
+        await install(join(storage, 'language-server'), MINIMUM_VERSION);
         stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
 
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
-        assert.equal(server.version, '0.9.0');
+        assert.equal(server.version, MINIMUM_VERSION);
     });
 
     test('Should use the newest installed version for latest.release when the zip download fails', async (t) => {
         const storage = await storageDir(t);
-        await install(join(storage, 'language-server'), '0.9.0');
+        await install(join(storage, 'language-server'), MINIMUM_VERSION);
+        const latest = minorAfterMinimum(1);
         stubReleases(t, {
-            'latest/download/VERSION': () => new Response('0.10.0\n'),
-            ...release('0.10.0'),
-            [`download/0.10.0/${asset}`]: () => new Response('', { status: 500 }),
+            'latest/download/VERSION': () => new Response(`${latest}\n`),
+            ...release(latest),
+            [`download/${latest}/${asset}`]: () => new Response('', { status: 500 }),
         });
 
         const server = await downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore());
 
-        assert.equal(server.version, '0.9.0');
-        assert.deepEqual(await readdir(join(storage, 'language-server')), ['0.9.0']);
+        assert.equal(server.version, MINIMUM_VERSION);
+        assert.deepEqual(await readdir(join(storage, 'language-server')), [MINIMUM_VERSION]);
     });
 
     test('Should throw for latest.release when nothing is installed and VERSION fails', async (t) => {
@@ -474,12 +490,12 @@ suite('downloadLanguageServerIfRequired', () => {
 suite('newestInstalledVersion', () => {
     test('Should return the newest version that has a launch script', async (t) => {
         const installRoot = join(await storageDir(t), 'language-server');
-        await install(installRoot, '0.9.0');
-        await install(installRoot, '0.10.0');
-        await mkdir(join(installRoot, '0.11.0'));
+        await install(installRoot, minorAfterMinimum(1));
+        await install(installRoot, minorAfterMinimum(2));
+        await mkdir(join(installRoot, minorAfterMinimum(3)));
         await mkdir(join(installRoot, '.download-abc'));
 
-        assert.equal(await newestInstalledVersion(installRoot), '0.10.0');
+        assert.equal(await newestInstalledVersion(installRoot), minorAfterMinimum(2));
     });
 
     test('Should ignore versions older than the minimum', async (t) => {
