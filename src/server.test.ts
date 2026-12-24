@@ -60,6 +60,17 @@ suite('executableCommand', () => {
             options: { shell: true },
         });
     });
+
+    test('Should find a batch file name in a quoted PATH entry on Windows', () => {
+        const env = environment('win32', 'C:\\first;"C:\\Program Files\\lsp"', {
+            'C:\\Program Files\\lsp\\server.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server.cmd', env), {
+            command: '"C:\\Program Files\\lsp\\server.cmd"',
+            options: { shell: true },
+        });
+    });
 });
 
 suite('findExecutableProblem', () => {

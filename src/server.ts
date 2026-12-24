@@ -27,22 +27,23 @@ export function hostEnvironment(): Environment {
     };
 }
 
+// The directories on PATH. Windows strips quotes from PATH entries.
+function pathDirs({ platform, PATH }: Environment): string[] {
+    const windows = platform === 'win32';
+    const dirs = (PATH ?? '').split(windows ? win32.delimiter : posix.delimiter);
+    return windows ? dirs.map((dir) => dir.replace(/^["']|["']$/g, '')) : dirs;
+}
+
 // Why `executable`, a path or a name on PATH, can't be found as an executable file from `cwd`, or
 // undefined if it can. On Windows, it may also omit .com or .exe. Only checks execute permission, so
 // the client still reports other reasons it can't spawn the executable.
 export function findExecutableProblem(executable: string, cwd: string, environment: Environment): string | undefined {
-    const { PATH, exists, isFile, isDirectory, isExecutable } = environment;
+    const { exists, isFile, isDirectory, isExecutable } = environment;
     const windows = environment.platform === 'win32';
-    const { basename, delimiter, resolve } = windows ? win32 : posix;
+    const { basename, resolve } = windows ? win32 : posix;
 
-    // Windows also looks for a name in the current directory, and strips quotes from PATH entries.
-    const dirs =
-        basename(executable) === executable
-            ? [
-                  ...(windows ? [''] : []),
-                  ...(PATH ?? '').split(delimiter).map((dir) => (windows ? dir.replace(/^["']|["']$/g, '') : dir)),
-              ]
-            : [''];
+    // Windows also looks for a name in the current directory.
+    const dirs = basename(executable) === executable ? [...(windows ? [''] : []), ...pathDirs(environment)] : [''];
     // Like spawn on Windows, which ignores PATHEXT: it runs a name as given only if it has an
     // extension, and otherwise tries .com and .exe.
     const hasExtension = basename(executable).slice(0, -1).includes('.');
@@ -96,14 +97,13 @@ function isDirectory(path: string): boolean {
 // The command that runs `executable`, the smithy.server.executable setting.
 export function executableCommand(executable: string, environment: Environment): Executable {
     if (environment.platform === 'win32' && /\.(bat|cmd)$/i.test(executable)) {
-        const { basename, delimiter, join } = win32;
+        const { basename, join } = win32;
 
         // cmd.exe expands %~dp0 to the wrong directory for a quoted batch file that it finds on PATH,
         // so run the full path.
         const path =
             basename(executable) === executable
-                ? ((environment.PATH ?? '')
-                      .split(delimiter)
+                ? (pathDirs(environment)
                       .map((dir) => join(dir, executable))
                       .find((file) => environment.exists(file)) ?? executable)
                 : executable;
