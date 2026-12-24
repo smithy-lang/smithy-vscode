@@ -44,6 +44,12 @@ export interface LatestVersionStore {
     update(latestVersion: LatestVersion | undefined): PromiseLike<void>;
 }
 
+// Why latest.release runs an installed version instead of the latest release: `latestVersion` is the
+// latest release, which couldn't be downloaded, or undefined if checking for it failed.
+export interface Fallback {
+    latestVersion?: string;
+}
+
 // Name of the release zip for `platform` and `arch`, without the `smithy-language-server-` prefix
 // and `.zip` suffix.
 export function platformName(platform: NodeJS.Platform, arch: NodeJS.Architecture): string {
@@ -60,13 +66,13 @@ export function platformName(platform: NodeJS.Platform, arch: NodeJS.Architectur
 // latest.release is resolved once every 24 hours, and again after an extension update or after the
 // download of a pinned version newer than the resolved one. `latestVersionStore` holds the result.
 // For latest.release, falls back to the newest installed version if it can't be resolved or
-// downloaded. Then deletes the versions that no window uses.
+// downloaded, and returns why in `fallback`. Then deletes the versions that no window uses.
 export default async function downloadLanguageServerIfRequired(
     storagePath: string,
     version: string,
     logger: Logger,
     latestVersionStore: LatestVersionStore
-): Promise<{ version: string; launchScript: string; classpath: string }> {
+): Promise<{ version: string; launchScript: string; classpath: string; fallback?: Fallback }> {
     // TODO: Remove deleteCoursier once most users have run a version after 0.10.2, which deletes
     // the Coursier binary that 0.10.2 and earlier downloaded.
     await deleteCoursier(storagePath);
@@ -74,15 +80,15 @@ export default async function downloadLanguageServerIfRequired(
     const installRoot = join(storagePath, 'language-server');
     let installDir: string;
     let downloaded = false;
+    // The exact version to install, which is latest.release until it's resolved.
+    let exactVersion = version;
+    let fallback: Fallback | undefined;
 
     try {
-        ({ installDir, downloaded } = await installLanguageServer(
-            installRoot,
-            version === 'latest.release'
-                ? await resolveLatestVersion(installRoot, latestVersionStore, logger)
-                : version,
-            logger
-        ));
+        if (version === 'latest.release') {
+            ({ version: exactVersion, fallback } = await resolveLatestVersion(installRoot, latestVersionStore, logger));
+        }
+        ({ installDir, downloaded } = await installLanguageServer(installRoot, exactVersion, logger));
     } catch (err) {
         const installed = version === 'latest.release' ? await newestInstalledVersion(installRoot) : undefined;
         if (!installed) {
@@ -90,6 +96,7 @@ export default async function downloadLanguageServerIfRequired(
         }
         logger.warn(`Couldn't install the latest smithy-language-server, using ${installed}: ${String(err)}`);
         installDir = join(installRoot, installed);
+        fallback ??= exactVersion === 'latest.release' ? {} : { latestVersion: exactVersion };
     }
 
     // A newer pinned version that wasn't installed may have been released after the stored version was
@@ -122,6 +129,7 @@ export default async function downloadLanguageServerIfRequired(
         version: basename(installDir),
         launchScript: getLaunchScript(installDir),
         classpath: join(installDir, 'lib', '*'),
+        fallback,
     };
 }
 
@@ -275,31 +283,33 @@ function getLaunchScript(installDir: string): string {
 }
 
 // Resolves latest.release to the latest released version. If this extension version tried that in the
-// last 24 hours, returns the version it resolved to, or the newest installed version if it failed,
-// without fetching it again.
-async function resolveLatestVersion(installRoot: string, store: LatestVersionStore, logger: Logger): Promise<string> {
+// last 24 hours, returns the version it resolved to, or the newest installed version and a `fallback`
+// if it failed, without fetching it again.
+async function resolveLatestVersion(
+    installRoot: string,
+    store: LatestVersionStore,
+    logger: Logger
+): Promise<{ version: string; fallback?: Fallback }> {
     const last = store.get();
     const attemptedAt = typeof last?.attemptedAt === 'number' ? last.attemptedAt : NaN;
     const sinceLastAttempt = Date.now() - attemptedAt;
     if (last?.extensionVersion === store.extensionVersion && sinceLastAttempt >= 0 && sinceLastAttempt < DAY_MS) {
-        const version =
-            typeof last.version === 'string' && EXACT_VERSION.test(last.version)
-                ? last.version
-                : await newestInstalledVersion(installRoot);
+        const resolved = typeof last.version === 'string' && EXACT_VERSION.test(last.version);
+        const version = resolved ? last.version : await newestInstalledVersion(installRoot);
         // With no version to use, try again.
         if (version) {
             logger.info(
                 `Not checking for the latest smithy-language-server, which was last checked at ` +
                     new Date(attemptedAt).toISOString()
             );
-            return version;
+            return resolved ? { version } : { version, fallback: {} };
         }
     }
 
     let version: string | undefined;
     try {
         version = await fetchLatestVersion(logger);
-        return version;
+        return { version };
     } finally {
         await store
             .update({ version, attemptedAt: Date.now(), extensionVersion: store.extensionVersion })
