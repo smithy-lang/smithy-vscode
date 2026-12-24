@@ -147,7 +147,17 @@ async function installLanguageServer(
     const tempDir = await mkdtemp(join(installRoot, '.download-'));
     try {
         const releaseUrl = `${RELEASES_URL}/download/${version}`;
-        const checksums = parseChecksums(await fetchText(`${releaseUrl}/checksums_sha256.txt`));
+        const checksumsText = await fetchText(`${releaseUrl}/checksums_sha256.txt`, logger).catch((err: unknown) => {
+            // GitHub responds with 404 for the files of a release that doesn't exist.
+            if (err instanceof HttpError && err.status === 404) {
+                throw new Error(`smithy-language-server ${version} has no GitHub release (404 Not Found)`, {
+                    cause: err,
+                });
+            }
+
+            throw err;
+        });
+        const checksums = parseChecksums(checksumsText);
         const asset = `smithy-language-server-${platformName(process.platform, process.arch)}.zip`;
         const expected = checksums.get(asset);
 
@@ -156,7 +166,7 @@ async function installLanguageServer(
         }
 
         const zipFile = join(tempDir, asset);
-        const sha256 = await downloadFile(`${releaseUrl}/${asset}`, zipFile);
+        const sha256 = await downloadFile(`${releaseUrl}/${asset}`, zipFile, logger);
 
         if (sha256 !== expected) {
             throw new Error(`Checksum mismatch for ${asset}: expected ${expected}, got ${sha256}`);
@@ -288,7 +298,7 @@ async function resolveLatestVersion(installRoot: string, store: LatestVersionSto
 
     let version: string | undefined;
     try {
-        version = await fetchLatestVersion();
+        version = await fetchLatestVersion(logger);
         return version;
     } finally {
         await store
@@ -299,8 +309,8 @@ async function resolveLatestVersion(installRoot: string, store: LatestVersionSto
     }
 }
 
-async function fetchLatestVersion(): Promise<string> {
-    const version = (await fetchText(`${RELEASES_URL}/latest/download/VERSION`)).trim();
+async function fetchLatestVersion(logger: Logger): Promise<string> {
+    const version = (await fetchText(`${RELEASES_URL}/latest/download/VERSION`, logger)).trim();
     if (!EXACT_VERSION.test(version)) {
         throw new Error(`Unexpected latest smithy-language-server version: ${version}`);
     }
@@ -351,24 +361,37 @@ export function parseReleasesFeed(text: string): string[] {
         .reverse();
 }
 
-// Fetches `url`, and throws unless it responds with a body and a 2xx status.
-async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
+// GitHub responded without a body or with a status other than 2xx. Its message is shown to users, so
+// it leaves out the URL.
+class HttpError extends Error {
+    readonly status: number;
+
+    constructor(response: Response) {
+        super(`GitHub responded with ${response.status} ${response.statusText}`.trimEnd());
+        this.status = response.status;
+    }
+}
+
+// Fetches `url` from GitHub. Unless it responds with a body and a 2xx status, logs `url` with the
+// status and throws an HttpError.
+async function fetchOk(url: string, logger: Logger, init?: RequestInit): Promise<Response> {
     // fetch follows redirects by default, which GitHub release asset URLs rely on.
     const response = await fetch(url, init);
     if (!response.ok || !response.body) {
         await response.body?.cancel();
-        throw new Error(`${url} responded with ${response.status}: ${response.statusText}`);
+        logger.warn(`${url} responded with ${response.status}: ${response.statusText}`);
+        throw new HttpError(response);
     }
     return response;
 }
 
-export async function fetchText(url: string): Promise<string> {
-    return (await fetchOk(url, { signal: AbortSignal.timeout(30_000) })).text();
+export async function fetchText(url: string, logger: Logger): Promise<string> {
+    return (await fetchOk(url, logger, { signal: AbortSignal.timeout(30_000) })).text();
 }
 
 // Downloads `url` to `file` and returns its SHA-256.
-async function downloadFile(url: string, file: string): Promise<string> {
-    const response = await fetchOk(url);
+async function downloadFile(url: string, file: string, logger: Logger): Promise<string> {
+    const response = await fetchOk(url, logger);
     const hash = createHash('sha256');
     await pipeline(
         response.body!,

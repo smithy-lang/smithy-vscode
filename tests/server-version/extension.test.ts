@@ -153,7 +153,11 @@ suite('server-version', function () {
             // A feed body, so the picker would open if the status were ignored.
             stubReleasesFeed(
                 t,
-                async () => new Response(feedOf(['0.99.0']), { status: 503, statusText: 'Service Unavailable' })
+                async () =>
+                    new Response(feedOf(['0.99.0']), {
+                        status: 503,
+                        statusText: 'Service Unavailable',
+                    })
             );
             const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
             const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
@@ -168,8 +172,9 @@ suite('server-version', function () {
             await waitFor(
                 'the fetch error in the Smithy log',
                 () =>
+                    readSmithyLog().includes(`${releasesFeedUrl} responded with 503: Service Unavailable`) &&
                     readSmithyLog().includes(
-                        `Couldn't fetch or parse the smithy-language-server releases feed: Error: ${releasesFeedUrl} responded with 503: Service Unavailable`
+                        "Couldn't fetch or parse the smithy-language-server releases feed: Error: GitHub responded with 503 Service Unavailable"
                     ),
                 RESTART_TIMEOUT_MS
             );
@@ -278,8 +283,6 @@ suite('server-version', function () {
     test("Should keep the server running when the version can't be downloaded", async (t) => {
         const since = restarts.stops;
         // A version that was never released, and is well above the minimum, so the extension tries to download it.
-        const checksumsUrl =
-            'https://github.com/smithy-lang/smithy-language-server/releases/download/0.99.0/checksums_sha256.txt';
 
         // Restored automatically when the test finishes.
         const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
@@ -288,7 +291,9 @@ suite('server-version', function () {
         await waitFor('the download to fail', () => showErrorMessage.mock.callCount() > 0, RESTART_TIMEOUT_MS);
         assert.deepEqual(
             showErrorMessage.mock.calls.map((call) => call.arguments[0]),
-            [`Couldn't switch Smithy Language Server to 0.99.0: ${checksumsUrl} responded with 404: Not Found`]
+            [
+                "Couldn't switch Smithy Language Server to 0.99.0: smithy-language-server 0.99.0 has no GitHub release (404 Not Found)",
+            ]
         );
         assert.equal(restarts.stops, since);
         assert.ok(restarts.published);
@@ -317,7 +322,8 @@ suite('server-version', function () {
 
         await setVersion('0.99.1');
         await waitFor('the retry to fail', () => showErrorMessage.mock.callCount() === 2, RESTART_TIMEOUT_MS);
-        const error = `Couldn't switch Smithy Language Server to 0.99.1: ${checksumsUrl} responded with 404: Not Found`;
+        const error =
+            "Couldn't switch Smithy Language Server to 0.99.1: smithy-language-server 0.99.1 has no GitHub release (404 Not Found)";
         assert.deepEqual(
             showErrorMessage.mock.calls.map((call) => call.arguments),
             [

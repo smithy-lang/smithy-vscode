@@ -426,7 +426,7 @@ async function fetchAvailableVersions(): Promise<string[] | undefined> {
     // Lists the 10 most recently published releases.
     const releasesFeedUrl = 'https://github.com/smithy-lang/smithy-language-server/releases.atom';
     try {
-        return parseReleasesFeed(await fetchText(releasesFeedUrl));
+        return parseReleasesFeed(await fetchText(releasesFeedUrl, logger));
     } catch (err) {
         logger.warn(`Couldn't fetch or parse the smithy-language-server releases feed: ${String(err)}`);
         return undefined;

@@ -422,13 +422,29 @@ suite('downloadLanguageServerIfRequired', () => {
         const storage = await storageDir(t);
         await install(join(storage, 'language-server'), '0.9.0');
         stubReleases(t, {});
+        const warn = t.mock.fn();
 
-        await assert.rejects(
-            downloadLanguageServerIfRequired(storage, '0.99.0', logger, newStore()),
-            new RegExp(`${RELEASES_URL}/download/0.99.0/checksums_sha256.txt responded with 404`)
+        await assert.rejects(downloadLanguageServerIfRequired(storage, '0.99.0', { ...logger, warn }, newStore()), {
+            message: 'smithy-language-server 0.99.0 has no GitHub release (404 Not Found)',
+        });
+        assert.deepEqual(
+            warn.mock.calls.map((call) => call.arguments),
+            [[`${RELEASES_URL}/download/0.99.0/checksums_sha256.txt responded with 404: Not Found`]]
         );
 
         assert.deepEqual(await readdir(join(storage, 'language-server')), ['0.9.0']);
+    });
+
+    test('Should throw the status for a pinned version whose checksums respond with an error other than 404', async (t) => {
+        const storage = await storageDir(t);
+        stubReleases(t, {
+            'download/0.99.0/checksums_sha256.txt': () =>
+                new Response('', { status: 503, statusText: 'Service Unavailable' }),
+        });
+
+        await assert.rejects(downloadLanguageServerIfRequired(storage, '0.99.0', logger, newStore()), {
+            message: 'GitHub responded with 503 Service Unavailable',
+        });
     });
 
     test("Should use the newest installed version for latest.release when VERSION can't be fetched", async (t) => {
@@ -459,11 +475,18 @@ suite('downloadLanguageServerIfRequired', () => {
 
     test('Should throw for latest.release when nothing is installed and VERSION fails', async (t) => {
         const storage = await storageDir(t);
-        stubReleases(t, { 'latest/download/VERSION': () => new Response('', { status: 500 }) });
+        stubReleases(t, {
+            'latest/download/VERSION': () => new Response('', { status: 503, statusText: 'Service Unavailable' }),
+        });
+        const warn = t.mock.fn();
 
         await assert.rejects(
-            downloadLanguageServerIfRequired(storage, 'latest.release', logger, newStore()),
-            /responded with 500/
+            downloadLanguageServerIfRequired(storage, 'latest.release', { ...logger, warn }, newStore()),
+            { message: 'GitHub responded with 503 Service Unavailable' }
+        );
+        assert.deepEqual(
+            warn.mock.calls.map((call) => call.arguments),
+            [[`${RELEASES_URL}/latest/download/VERSION responded with 503: Service Unavailable`]]
         );
     });
 
