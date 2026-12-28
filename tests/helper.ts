@@ -1,8 +1,8 @@
 import * as assert from 'node:assert';
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, relative, resolve } from 'node:path';
-import { run as runNodeTests } from 'node:test';
+import { run as runNodeTests, type TestContext } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { setTimeout } from 'node:timers/promises';
 
@@ -69,6 +69,33 @@ export async function waitForPublishedDiagnostics(uri: Uri): Promise<void> {
     await waitForServerStartup();
     await waitFor(`diagnostics to be published for ${uri.fsPath}`, () =>
         vscode.languages.getDiagnostics().some(([published]) => published.toString() === uri.toString())
+    );
+}
+
+// Waits until VS Code's workspace watcher, which reports the events the client watches for, reports a
+// change in `dir`, the directory a test writes to next. It starts some time after the window opens,
+// and can cover subdirectories later than the folder root. Events before then are lost.
+export async function waitForWorkspaceWatcher(t: TestContext, dir: Uri): Promise<void> {
+    const probeUri = vscode.Uri.joinPath(dir, 'watcher-probe.txt');
+    // A glob string, unlike a RelativePattern, starts no watcher of its own, so only the workspace
+    // watcher reports the probe.
+    const watcher = vscode.workspace.createFileSystemWatcher('**/watcher-probe.txt', false, false, true);
+    let watching = false;
+    const onEvent = (uri: Uri) => (watching ||= uri.toString() === probeUri.toString());
+    watcher.onDidCreate(onEvent);
+    watcher.onDidChange(onEvent);
+    t.after(() => {
+        watcher.dispose();
+        rmSync(probeUri.fsPath, { force: true });
+    });
+
+    await waitFor(
+        `the workspace watcher to report a change in ${dir.fsPath}`,
+        () => {
+            writeFileSync(probeUri.fsPath, String(Date.now()));
+            return watching;
+        },
+        30_000
     );
 }
 

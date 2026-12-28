@@ -4,7 +4,7 @@ import { before, suite, test } from 'node:test';
 
 import type { Location, LocationLink, TextDocument, Uri } from 'vscode';
 
-import { getDocUri, waitFor, waitForPublishedDiagnostics, vscode } from '../helper.ts';
+import { getDocUri, waitFor, waitForPublishedDiagnostics, waitForWorkspaceWatcher, vscode } from '../helper.ts';
 
 suite('file-watching', function () {
     const mainUri = getDocUri(import.meta.dirname, 'model/main.smithy');
@@ -39,29 +39,7 @@ suite('file-watching', function () {
         const newUri = getDocUri(import.meta.dirname, 'model/new.smithy');
         t.after(() => rmSync(newUri.fsPath, { force: true }));
 
-        // VS Code's workspace watcher, which reports the events the client watches for, starts some
-        // time after the window opens, and can cover subdirectories later than the folder root. Events
-        // before then are lost, so wait until it reports a probe file in the source directory.
-        const probeUri = getDocUri(import.meta.dirname, 'model/watcher-probe.txt');
-        const watcher = vscode.workspace.createFileSystemWatcher('**/watcher-probe.txt', false, false, true);
-
-        let watching = false;
-        watcher.onDidCreate(() => (watching = true));
-        watcher.onDidChange(() => (watching = true));
-        t.after(() => {
-            watcher.dispose();
-            rmSync(probeUri.fsPath, { force: true });
-        });
-
-        await waitFor(
-            'the workspace watcher to report a file change',
-            () => {
-                writeFileSync(probeUri.fsPath, String(Date.now()));
-                return watching;
-            },
-            30_000
-        );
-
+        await waitForWorkspaceWatcher(t, getDocUri(import.meta.dirname, 'model'));
         writeFileSync(newUri.fsPath, '$version: "2.0"\n\nnamespace example.weather\n\nfloat ChanceOfRain\n');
         await waitForDefinition('ChanceOfRain', newUri);
     });
