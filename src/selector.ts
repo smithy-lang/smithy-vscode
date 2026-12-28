@@ -47,6 +47,12 @@ export default class SelectorHandler {
         try {
             response = await client.sendRequest(SelectorCommandRequest.type, { expression });
         } catch (err) {
+            // The client rejects pending requests when the language server exits.
+            if (err instanceof lsp.ResponseError && err.code === lsp.ErrorCodes.PendingResponseRejected) {
+                vscode.window.showErrorMessage('Smithy Language Server stopped before it responded. Try again.');
+                return;
+            }
+
             // smithy-language-server 0.11.0 and later reject an invalid expression. Earlier versions return no
             // locations.
             vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));

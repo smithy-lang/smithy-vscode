@@ -20,6 +20,13 @@ export default class JarFileContentsProvider implements vscode.TextDocumentConte
             throw new Error("Smithy Language Server isn't running.");
         }
 
-        return client.sendRequest(JarFileContentsRequest.type, { uri: uri.toString() }, token);
+        return client.sendRequest(JarFileContentsRequest.type, { uri: uri.toString() }, token).catch((err: unknown) => {
+            // The client rejects pending requests when the language server exits.
+            if (err instanceof lsp.ResponseError && err.code === lsp.ErrorCodes.PendingResponseRejected) {
+                throw new Error('Smithy Language Server stopped before it responded. Try again.');
+            }
+
+            throw err;
+        });
     }
 }

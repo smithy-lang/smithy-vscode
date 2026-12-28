@@ -41,12 +41,12 @@ function copyLanguageServer(userDataDir: string, installDir: string): string {
     return installDir;
 }
 
-function newestInstalledVersion(userDataDir: string): string {
+export function newestInstalledVersion(userDataDir: string): string {
     const versions = readdirSync(installRoot(userDataDir)).filter((name) => /^\d+\.\d+\.\d+$/.test(name));
     assert.ok(versions.length > 0, `No language server installed in ${installRoot(userDataDir)}`);
     return versions.sort(new Intl.Collator(undefined, { numeric: true }).compare).at(-1)!;
 }
 
-function installRoot(userDataDir: string): string {
+export function installRoot(userDataDir: string): string {
     return resolve(userDataDir, 'User', 'globalStorage', 'smithy.smithy-vscode-extension', 'language-server');
 }
