@@ -9,6 +9,7 @@ import downloadLanguageServerIfRequired, {
     isSupportedVersion,
     MINIMUM_VERSION,
     parseReleasesFeed,
+    type Fallback,
 } from './download-language-server.ts';
 import JarFileContentsProvider from './jar-file-contents.ts';
 import { logger } from './logger.ts';
@@ -28,10 +29,16 @@ import { getVersionStatus } from './status-bar.ts';
 let client: lsp.LanguageClient | undefined;
 
 // The running language server: its command, args, and initialization options, its version if the
-// extension downloaded it, and the smithy.server.version and smithy.server.executable values it was
-// started for.
+// extension downloaded it, the smithy.server.version and smithy.server.executable values it was
+// started for, and why it runs an installed version instead of the latest release, if it does.
 let runningServer:
-    | { launch: string; version: string | undefined; versionSetting: string; executable: string | undefined }
+    | {
+          launch: string;
+          version: string | undefined;
+          versionSetting: string;
+          executable: string | undefined;
+          fallback: Fallback | undefined;
+      }
     | undefined;
 
 // Why no language server is running, if it couldn't be set up or started, or it stopped.
@@ -115,8 +122,9 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
         let server: lsp.Executable;
         let version: string | undefined;
         let executable: string | undefined;
+        let fallback: Fallback | undefined;
         try {
-            ({ server, version, executable } = await getServer(context, versionSetting));
+            ({ server, version, executable, fallback } = await getServer(context, versionSetting));
         } catch (err) {
             if (err instanceof ShownError) {
                 throw err;
@@ -135,7 +143,7 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
             throw new ReportedError(err instanceof Error ? err.message : String(err), { cause: err });
         }
 
-        await startClient(server, version, versionSetting, executable);
+        await startClient(server, version, versionSetting, executable, fallback);
     }).catch((err: unknown) => {
         showStopReason(err);
         throw err;
@@ -186,12 +194,14 @@ class SmithyLanguageClient extends lsp.LanguageClient {
 
 // Stops the running language server, if any, and starts `server`, which runs `version` if the
 // extension downloaded it, or `executable` if it's smithy.server.executable. `versionSetting` is the
-// smithy.server.version value it's started for.
+// smithy.server.version value it's started for, and `fallback` is why it runs an installed version
+// instead of the latest release, if it does.
 async function startClient(
     server: lsp.Executable,
     version: string | undefined,
     versionSetting: string,
-    executable: string | undefined
+    executable: string | undefined,
+    fallback: Fallback | undefined
 ): Promise<void> {
     if (client) {
         // Otherwise the status bar item shows the server as stopped while it restarts.
@@ -257,7 +267,7 @@ async function startClient(
         throw new Error('smithy-language-server exited while starting.');
     }
 
-    runningServer = { launch: launchOf(server, initializationOptions), version, versionSetting, executable };
+    runningServer = { launch: launchOf(server, initializationOptions), version, versionSetting, executable, fallback };
     updateVersionStatusBarItem();
 }
 
@@ -273,10 +283,16 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
         let server: lsp.Executable;
         let resolvedVersion: string | undefined;
         let executable: string | undefined;
+        let fallback: Fallback | undefined;
         try {
             // Download before stopping the running server, which keeps running if this fails.
             const languageServerVersion = restartVersion(changed, version, runningServer?.version);
-            ({ server, version: resolvedVersion, executable } = await getServer(context, languageServerVersion));
+            ({
+                server,
+                version: resolvedVersion,
+                executable,
+                fallback,
+            } = await getServer(context, languageServerVersion));
         } catch (err) {
             // Name the version only if smithy.server.version changed. Errors don't always name it: when
             // the network is down, fetch throws "fetch failed" without the URL.
@@ -311,8 +327,13 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
             return;
         }
 
-        // Like its version, a restart for another setting keeps the setting the server was started for.
+        // Like its version, a restart for another setting keeps the setting the server was started for,
+        // and, if it reruns the downloaded version, why that's an installed version instead of the latest
+        // release.
         const versionSetting = restartVersion(changed, version, runningServer?.versionSetting);
+        if (runningServer?.version && !changed.includes('smithy.server.version')) {
+            fallback = runningServer.fallback;
+        }
         // getServer already logged the executable, if any.
         const versionSuffix = resolvedVersion ? ` ${resolvedVersion}` : '';
         if (
@@ -323,13 +344,14 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
             logger.info(`smithy-language-server${versionSuffix} is already running, not restarting it`);
             // For example, smithy.server.version changed to latest.release, which is the running version.
             runningServer.versionSetting = versionSetting;
+            runningServer.fallback = fallback;
             updateVersionStatusBarItem();
             return;
         }
 
         logger.info(`Restarting smithy-language-server${versionSuffix}`);
         // The client shows its own error if the server fails to start.
-        await startClient(server, resolvedVersion, versionSetting, executable).catch((err: unknown) => {
+        await startClient(server, resolvedVersion, versionSetting, executable, fallback).catch((err: unknown) => {
             logger.error(`smithy-language-server failed to start: ${String(err)}`);
             showStopReason(err);
         });
@@ -407,6 +429,7 @@ function updateVersionStatusBarItem(): void {
     const running = runningServer && {
         versionSetting: runningServer.versionSetting,
         executable: runningServer.executable,
+        fallback: runningServer.fallback,
         version: client?.isRunning()
             ? (client.initializeResult?.serverInfo?.version ?? runningServer.version)
             : undefined,
@@ -497,11 +520,12 @@ async function setServerVersion(version: string | undefined): Promise<void> {
 
 // Returns the command that runs the language server `languageServerVersion` (an exact version, or
 // latest.release), and the version it runs if the extension downloaded it, or the
-// smithy.server.executable it runs.
+// smithy.server.executable it runs. For latest.release, also returns why it runs an installed version
+// instead of the latest release, if it does.
 async function getServer(
     context: vscode.ExtensionContext,
     languageServerVersion: string
-): Promise<{ server: lsp.Executable; version?: string; executable?: string }> {
+): Promise<{ server: lsp.Executable; version?: string; executable?: string; fallback?: Fallback }> {
     const serverExecutable = config.getServerExecutable();
     if (serverExecutable) {
         logger.info(`Using configured language server executable: ${serverExecutable}`);
@@ -536,7 +560,7 @@ async function getServer(
         throw new ShownError(message);
     }
 
-    const { version, launchScript, classpath } = await downloadLanguageServerIfRequired(
+    const { version, launchScript, classpath, fallback } = await downloadLanguageServerIfRequired(
         context.globalStorageUri.fsPath,
         languageServerVersion,
         logger,
@@ -552,7 +576,11 @@ async function getServer(
         logger.info(`Using smithy-language-server ${version} at ${launchScript}`);
     }
 
-    return { server: downloadedServerCommand({ launchScript, classpath }, javaExecutable, process.platform), version };
+    return {
+        server: downloadedServerCommand({ launchScript, classpath }, javaExecutable, process.platform),
+        version,
+        fallback,
+    };
 }
 
 async function promptUnsupportedVersion(version: string): Promise<void> {

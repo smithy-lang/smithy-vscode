@@ -1,5 +1,9 @@
 # Smithy VSCode Extension Changelog
 
+## next
+
+- Fixed the language server status bar item showing `$(check) Smithy LS v<version> (latest)` when `smithy.server.version` is `latest.release` and the extension runs the newest installed version because it couldn't check for or download the latest release. It now shows `$(warning) Smithy LS v<version>`, and its tooltip says whether the check or the download failed [#352](https://github.com/smithy-lang/smithy-vscode/pull/352)
+
 ## 0.12.1 (2026-12-28)
 
 - Changed the extension to log smithy-language-server's stdout when the server exits before it answers `initialize`, for example `ERROR: The directory ... does not contain a valid Java runtime for your platform.` from the launch script. The Smithy output channel already showed the server's stderr and exit code [#327](https://github.com/smithy-lang/smithy-vscode/pull/327)
