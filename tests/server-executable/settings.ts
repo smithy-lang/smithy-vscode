@@ -6,8 +6,8 @@ import { basename, delimiter, resolve } from 'node:path';
 export default function settings({ testDataPath, userDataDir }: { testDataPath: string; userDataDir: string }) {
     copyLanguageServer(userDataDir, installDir(testDataPath));
     return {
-        'smithy.server.executable':
-            process.platform === 'win32' ? 'smithy-language-server.bat' : 'smithy-language-server',
+        // On Windows, this runs smithy-language-server.bat.
+        'smithy.server.executable': 'smithy-language-server',
         // Both are ignored because smithy.server.executable is set. On their own, each makes activation reject.
         'smithy.server.version': '0.1',
         'smithy.server.javaHome': resolve(testDataPath, 'server-executable-java-home-missing'),

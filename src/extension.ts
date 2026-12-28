@@ -549,7 +549,7 @@ async function getServer(
             throw new ShownError(message);
         }
 
-        return { server: executableCommand(serverExecutable, environment), executable: serverExecutable };
+        return { server: executableCommand(serverExecutable, cwd, environment), executable: serverExecutable };
     }
 
     if (languageServerVersion !== LATEST_RELEASE && !isSupportedVersion(languageServerVersion)) {
