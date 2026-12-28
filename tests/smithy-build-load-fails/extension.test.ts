@@ -9,6 +9,12 @@ import { getDocUri, waitFor, waitForPublishedDiagnostics, waitForWorkspaceWatche
 suite('smithy-build-load-fails', function () {
     // smithy-build.json lists a .jar source that isn't a zip archive, so loading the project throws.
     test('Should load the project when smithy-build.json is fixed on disk', async (t) => {
+        if (process.platform === 'win32') {
+            // The server doesn't move files opened before the project loaded into it on Windows.
+            t.skip('https://github.com/smithy-lang/smithy-language-server/issues/373');
+            return;
+        }
+
         const mainUri = getDocUri(import.meta.dirname, 'model/main.smithy');
         const doc = await vscode.workspace.openTextDocument(mainUri);
         await vscode.window.showTextDocument(doc);
