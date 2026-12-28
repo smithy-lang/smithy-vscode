@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -493,6 +495,55 @@ suite('server-version', function () {
         await setTimeout(3000);
         assert.equal(restarts.stops, since);
         assert.ok(restarts.published);
+    });
+
+    // The user setting pins newestVersion, which the server runs. Each test changes the workspace
+    // setting from the value the previous test left.
+    suite('Workspace setting', () => {
+        const inspect = () => vscode.workspace.getConfiguration('smithy').inspect<string>('server.version');
+
+        after(async () => {
+            await vscode.workspace
+                .getConfiguration('smithy')
+                .update('server.version', undefined, vscode.ConfigurationTarget.Workspace);
+            rmSync(resolve(import.meta.dirname, 'workspace', '.vscode'), { recursive: true, force: true });
+        });
+
+        test('Should pin the version in workspace settings when the status bar picks one', async (t) => {
+            // latest.release resolves to newestVersion, so this doesn't restart the server.
+            await vscode.workspace
+                .getConfiguration('smithy')
+                .update('server.version', LATEST_RELEASE, vscode.ConfigurationTarget.Workspace);
+            const since = restarts.stops;
+
+            // Restored automatically when the test finishes.
+            t.mock.method(vscode.window, 'showQuickPick', async () => installedVersion);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(inspect()?.workspaceValue, installedVersion);
+            assert.equal(inspect()?.globalValue, newestVersion);
+            assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), installedVersion);
+            await restarts.waitForRestarts(since, 1);
+        });
+
+        test('Should switch to latest.release in workspace settings when the status bar is clicked', async (t) => {
+            // The previous test left this pin, so this doesn't restart the server.
+            await vscode.workspace
+                .getConfiguration('smithy')
+                .update('server.version', installedVersion, vscode.ConfigurationTarget.Workspace);
+            const since = restarts.stops;
+
+            // Restored automatically when the test finishes. Cancels the picker, which opens if the
+            // version isn't pinned.
+            const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+            await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+            assert.equal(showQuickPick.mock.callCount(), 0);
+            assert.equal(inspect()?.workspaceValue, LATEST_RELEASE);
+            assert.equal(inspect()?.globalValue, newestVersion);
+            assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), LATEST_RELEASE);
+            await restarts.waitForRestarts(since, 1);
+        });
     });
 
     test('Should run selectors with the restarted server', async (t) => {
