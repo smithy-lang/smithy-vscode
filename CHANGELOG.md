@@ -3,6 +3,7 @@
 ## next
 
 - Fixed the language server status bar item showing `$(check) Smithy LS v<version> (latest)` when `smithy.server.version` is `latest.release` and the extension runs the newest installed version because it couldn't check for or download the latest release. It now shows `$(warning) Smithy LS v<version>`, and its tooltip says whether the check or the download failed [#352](https://github.com/smithy-lang/smithy-vscode/pull/352)
+- Fixed the language server status bar item and the version picker not changing the version when workspace settings set `smithy.server.version`. They changed only the user setting, which the workspace setting overrides. They now change the workspace setting [#354](https://github.com/smithy-lang/smithy-vscode/pull/354)
 
 ## 0.12.1 (2026-12-28)
 

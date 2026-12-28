@@ -513,9 +513,14 @@ async function toggleVersionPolicy(): Promise<void> {
 }
 
 async function setServerVersion(version: string | undefined): Promise<void> {
-    await vscode.workspace
-        .getConfiguration('smithy')
-        .update('server.version', version, vscode.ConfigurationTarget.Global);
+    const smithyConfig = vscode.workspace.getConfiguration('smithy');
+    // A workspace setting overrides the user setting, so update the workspace setting if there is one.
+    if (smithyConfig.inspect('server.version')?.workspaceValue !== undefined) {
+        await smithyConfig.update('server.version', version ?? LATEST_RELEASE, vscode.ConfigurationTarget.Workspace);
+        return;
+    }
+
+    await smithyConfig.update('server.version', version, vscode.ConfigurationTarget.Global);
 }
 
 // Returns the command that runs the language server `languageServerVersion` (an exact version, or
