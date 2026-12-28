@@ -29,3 +29,18 @@ export default async function settings() {
 
     return { 'smithy.server.version': previous };
 }
+
+// Passes the version latest.release resolves to, so the tests don't depend on the extension's
+// request for it succeeding. CI resolves it once per run in the "Resolve versions" job and passes it
+// in LSP_VERSION.
+export async function env() {
+    if (process.env.LSP_VERSION) {
+        return { LSP_VERSION: process.env.LSP_VERSION };
+    }
+    const versionUrl = 'https://github.com/smithy-lang/smithy-language-server/releases/latest/download/VERSION';
+    const response = await fetch(versionUrl, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) {
+        throw new Error(`${versionUrl} responded with ${response.status}: ${response.statusText}`);
+    }
+    return { LSP_VERSION: (await response.text()).trim() };
+}

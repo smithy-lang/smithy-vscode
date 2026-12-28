@@ -22,9 +22,9 @@ suite('server-version', function () {
     // The version settings.ts pinned, which is older than latest.release. The extension installs it
     // when it activates.
     let installedVersion: string;
-    // The version latest.release resolves to, which the first test records. Later tests assume
-    // it's the newest version, which fails if GitHub marks an older release as latest.
-    let newestVersion: string | undefined;
+    // The version latest.release resolves to, which settings.ts passes. Later tests assume it's the
+    // newest version, which fails if GitHub marks an older release as latest.
+    let newestVersion: string;
 
     let restarts: ReturnType<typeof trackServerRestarts>;
 
@@ -55,6 +55,8 @@ suite('server-version', function () {
     before(async () => {
         installedVersion = vscode.workspace.getConfiguration('smithy').get<string>('server.version')!;
         assert.notEqual(installedVersion, LATEST_RELEASE, 'settings.ts should pin smithy.server.version');
+        assert.ok(process.env.LSP_VERSION, 'settings.ts should pass LSP_VERSION');
+        newestVersion = process.env.LSP_VERSION;
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
         await waitForPublishedDiagnostics(mainUri);
 
@@ -63,19 +65,8 @@ suite('server-version', function () {
 
     after(() => restarts?.dispose());
 
-    test('Should restart the server when changed to latest.release', async (t) => {
+    test('Should restart the server when changed to latest.release', async () => {
         const since = restarts.stops;
-
-        // Restored automatically when the test finishes.
-        const fetch = globalThis.fetch;
-        t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-            const response = await fetch(input, init);
-            if (urlOf(input).endsWith('/releases/latest/download/VERSION') && response.ok) {
-                newestVersion = (await response.clone().text()).trim();
-            }
-            return response;
-        });
-
         await setVersion(LATEST_RELEASE);
         await restarts.waitForRestarts(since, 1, LATEST_RELEASE_TIMEOUT_MS);
     });
@@ -270,9 +261,8 @@ suite('server-version', function () {
         t.mock.method(vscode.window, 'showQuickPick', async (items: readonly string[]) => (picked = items[0]));
 
         // The server runs installedVersion, so picking the newest version restarts it.
-        assert.ok(newestVersion, 'the first test should record the version latest.release resolves to');
         // With no stored versions, the picker waits for the releases feed.
-        stubReleasesFeed(t, async () => new Response(feedOf([installedVersion, newestVersion!])));
+        stubReleasesFeed(t, async () => new Response(feedOf([installedVersion, newestVersion])));
 
         await setVersion('0.2');
         await restarts.waitForRestarts(since, 1);
@@ -339,7 +329,6 @@ suite('server-version', function () {
 
     test('Should keep the server running when changed back to its version after a failed switch', async () => {
         const since = restarts.stops;
-        assert.ok(newestVersion);
         await setVersion(newestVersion);
         await setTimeout(3000);
         assert.equal(restarts.stops, since);
@@ -465,12 +454,11 @@ suite('server-version', function () {
 
         // Leaves newestVersion first in the stored versions, which the next test picks.
         test('Should open the picker without waiting for the releases feed, and list its versions next time', async (t) => {
-            assert.ok(newestVersion);
             // Responds only once the picker opens, so a picker that waits for the feed never opens.
             const { promise: opened, resolve: open } = Promise.withResolvers<void>();
             stubReleasesFeed(t, async () => {
                 await opened;
-                return new Response(feedOf([installedVersion, newestVersion!]));
+                return new Response(feedOf([installedVersion, newestVersion]));
             });
             const listed = mockPicker(t);
 
@@ -478,7 +466,7 @@ suite('server-version', function () {
             await waitFor('the picker to open', () => listed.length > 0, 5000);
             open();
 
-            await waitForListed(listed, [newestVersion!, installedVersion]);
+            await waitForListed(listed, [newestVersion, installedVersion]);
         });
     });
 
