@@ -226,3 +226,13 @@ export function watchStartupOutput(serverProcess: ChildProcess, onExit: (message
         serverProcess.off('close', onClose);
     };
 }
+
+// Clears `serverProcess`'s pid once the process exits. 2 seconds after it stops the server,
+// vscode-languageclient 10.1.2 force kills the process tree of the server's pid if a process with
+// that pid is running. By then the OS can have given the pid of a server that already exited to
+// another process, which Windows does quickly. The client skips a server process without a pid.
+// TODO: Remove once the client checks that the server process hasn't exited
+// (microsoft/vscode-languageserver-node#1999).
+export function clearPidOnExit(serverProcess: ChildProcess): void {
+    serverProcess.once('exit', () => Object.defineProperty(serverProcess, 'pid', { value: undefined }));
+}

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { suite, test } from 'node:test';
 
 import {
+    clearPidOnExit,
     downloadedServerCommand,
     executableCommand,
     findExecutableProblem,
@@ -357,5 +358,24 @@ suite('watchStartupOutput', () => {
 
     test('Should not report the exit once stopped', async () => {
         assert.deepEqual(await watch("console.log('started'); process.exitCode = 1", true), []);
+    });
+});
+
+suite('clearPidOnExit', () => {
+    test('Should clear the pid once the server exits', async () => {
+        const serverProcess = spawn(process.execPath, ['-e', '']);
+        clearPidOnExit(serverProcess);
+
+        await once(serverProcess, 'exit');
+        assert.equal(serverProcess.pid, undefined);
+    });
+
+    test('Should keep the pid while the server runs', async (t) => {
+        const serverProcess = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+        t.after(() => serverProcess.kill());
+        clearPidOnExit(serverProcess);
+
+        await once(serverProcess, 'spawn');
+        assert.equal(typeof serverProcess.pid, 'number');
     });
 });

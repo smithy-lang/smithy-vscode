@@ -1,7 +1,15 @@
 import * as assert from 'node:assert';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { suite, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 
+import { clearPidOnExit } from '../../src/server.ts';
 import { getDocUri, waitForPublishedDiagnostics, vscode } from '../helper.ts';
+
+// Required like vscode in helper.ts, since the client requires vscode.
+const lsp: typeof import('vscode-languageclient/node') = createRequire(import.meta.url)('vscode-languageclient/node');
 
 suite('startup', function () {
     test('Should start extension and Language Server', async () => {
@@ -28,5 +36,27 @@ suite('startup', function () {
     test('Should register language', async () => {
         const languages = await vscode.languages.getLanguages();
         assert.equal(languages.includes('smithy'), true);
+    });
+
+    test('Should not force kill a process that got the pid of a stopped server', async (t) => {
+        // In the extension host, process.execPath is VS Code, which runs as Node with this variable.
+        const options = { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } };
+        const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options);
+        t.after(() => other.kill());
+        await once(other, 'spawn');
+
+        // A server that exits, after which the OS gives its pid to `other`.
+        const server = spawn(process.execPath, ['-e', ''], options);
+        Object.defineProperty(server, 'pid', { value: other.pid });
+        clearPidOnExit(server);
+        await once(server, 'exit');
+
+        // The client calls this once it stops the server, and 2 seconds later force kills the
+        // process tree of the server's pid if a process with that pid is running.
+        const client = lsp.LanguageClient.prototype as unknown as { checkProcessDied(server: ChildProcess): void };
+        client.checkProcessDied(server);
+        await setTimeout(3000);
+        assert.equal(other.exitCode, null);
+        assert.equal(other.signalCode, null);
     });
 });
