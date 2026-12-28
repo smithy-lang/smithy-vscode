@@ -17,11 +17,17 @@ import {
 type Entry = 'executable' | 'file' | 'directory';
 
 // An environment on `platform` whose file system has only `entries`.
-function environment(platform: NodeJS.Platform, PATH: string, entries: Record<string, Entry> = {}): Environment {
+function environment(
+    platform: NodeJS.Platform,
+    PATH: string,
+    entries: Record<string, Entry> = {},
+    PATHEXT?: string
+): Environment {
     const entry = (path: string) => (Object.hasOwn(entries, path) ? entries[path] : undefined);
     return {
         platform,
         PATH,
+        PATHEXT,
         exists: (path) => entry(path) !== undefined,
         isFile: (path) => entry(path) === 'file' || entry(path) === 'executable',
         isDirectory: (path) => entry(path) === 'directory',
@@ -31,19 +37,25 @@ function environment(platform: NodeJS.Platform, PATH: string, entries: Record<st
 
 suite('executableCommand', () => {
     test('Should run the executable as given', () => {
-        assert.deepEqual(executableCommand('/opt/lsp/bin/smithy-language-server', environment('linux', '/usr/bin')), {
-            command: '/opt/lsp/bin/smithy-language-server',
-        });
-        assert.deepEqual(executableCommand('smithy-language-server.exe', environment('win32', 'C:\\bin')), {
+        assert.deepEqual(
+            executableCommand('/opt/lsp/bin/smithy-language-server', '/work', environment('linux', '/usr/bin')),
+            {
+                command: '/opt/lsp/bin/smithy-language-server',
+            }
+        );
+        assert.deepEqual(executableCommand('smithy-language-server.exe', 'C:\\work', environment('win32', 'C:\\bin')), {
             command: 'smithy-language-server.exe',
         });
     });
 
     test('Should quote a batch file path and run it through a shell on Windows', () => {
-        assert.deepEqual(executableCommand('C:\\Program Files\\lsp\\server.BAT', environment('win32', 'C:\\bin')), {
-            command: '"C:\\Program Files\\lsp\\server.BAT"',
-            options: { shell: true },
-        });
+        assert.deepEqual(
+            executableCommand('C:\\Program Files\\lsp\\server.BAT', 'C:\\work', environment('win32', 'C:\\bin')),
+            {
+                command: '"C:\\Program Files\\lsp\\server.BAT"',
+                options: { shell: true },
+            }
+        );
     });
 
     test('Should run the full path of a batch file name only if it is on PATH on Windows', () => {
@@ -51,11 +63,11 @@ suite('executableCommand', () => {
             'C:\\Program Files\\lsp\\server.cmd': 'executable',
         });
 
-        assert.deepEqual(executableCommand('server.cmd', env), {
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
             command: '"C:\\Program Files\\lsp\\server.cmd"',
             options: { shell: true },
         });
-        assert.deepEqual(executableCommand('other.cmd', env), {
+        assert.deepEqual(executableCommand('other.cmd', 'C:\\work', env), {
             command: '"other.cmd"',
             options: { shell: true },
         });
@@ -66,8 +78,98 @@ suite('executableCommand', () => {
             'C:\\Program Files\\lsp\\server.cmd': 'executable',
         });
 
-        assert.deepEqual(executableCommand('server.cmd', env), {
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
             command: '"C:\\Program Files\\lsp\\server.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should run the full path of a batch file for a name without an extension on Windows', () => {
+        // Like the bin directory of a release zip, which also has the launch script for macOS and Linux.
+        const env = environment('win32', 'C:\\first;"C:\\Program Files\\lsp\\bin"', {
+            'C:\\Program Files\\lsp\\bin\\smithy-language-server': 'executable',
+            'C:\\Program Files\\lsp\\bin\\smithy-language-server.bat': 'executable',
+            'C:\\Program Files\\lsp\\bin\\server.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('smithy-language-server', 'C:\\work', env), {
+            command: '"C:\\Program Files\\lsp\\bin\\smithy-language-server.bat"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('server', 'C:\\work', env), {
+            command: '"C:\\Program Files\\lsp\\bin\\server.cmd"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('other', 'C:\\work', env), { command: 'other' });
+    });
+
+    test('Should find a batch file in the working directory before PATH for a name without an extension on Windows', () => {
+        const env = environment('win32', 'C:\\tools', {
+            'C:\\work\\server.bat': 'executable',
+            'C:\\tools\\server.bat': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server', 'C:\\work', env), {
+            command: '"C:\\work\\server.bat"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should add the batch file extension to a path without an extension on Windows', () => {
+        const env = environment('win32', 'C:\\tools', {
+            'C:\\lsp\\bin\\server.bat': 'executable',
+            'C:\\work\\bin\\server.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('C:\\lsp\\bin\\server', 'C:\\work', env), {
+            command: '"C:\\lsp\\bin\\server.bat"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('bin\\server', 'C:\\work', env), {
+            command: '"bin\\server.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should try extensions in PATHEXT order for a name without an extension on Windows', () => {
+        const entries: Record<string, Entry> = {
+            'C:\\tools\\server.exe': 'executable',
+            'C:\\tools\\server.bat': 'executable',
+        };
+
+        assert.deepEqual(executableCommand('server', 'C:\\work', environment('win32', 'C:\\tools', entries)), {
+            command: 'server',
+        });
+        assert.deepEqual(
+            executableCommand('server', 'C:\\work', environment('win32', 'C:\\tools', entries, '.BAT;.EXE')),
+            { command: '"C:\\tools\\server.bat"', options: { shell: true } }
+        );
+    });
+
+    test('Should skip PATHEXT extensions other than .com, .exe, .bat and .cmd on Windows', () => {
+        // The default PATHEXT.
+        const PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC';
+        const env = environment(
+            'win32',
+            'C:\\first;C:\\second',
+            { 'C:\\first\\lsp.js': 'file', 'C:\\second\\lsp.bat': 'executable' },
+            PATHEXT
+        );
+
+        assert.deepEqual(executableCommand('lsp', 'C:\\work', env), {
+            command: '"C:\\second\\lsp.bat"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should run a name with an extension as given on Windows', () => {
+        const env = environment('win32', 'C:\\tools', {
+            'C:\\tools\\server.cmd': 'executable',
+            'C:\\tools\\server.cmd.bat': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
+            command: '"C:\\tools\\server.cmd"',
             options: { shell: true },
         });
     });
@@ -99,7 +201,19 @@ suite('findExecutableProblem', () => {
         assert.equal(findExecutableProblem('lsp', '/work', linux({ '/work/lsp': 'executable' })), "isn't on PATH");
     });
 
-    test('Should try .com and .exe for a name or path without an extension on Windows', () => {
+    test('Should try .com, .exe, .bat and .cmd for a name or path without an extension on Windows', () => {
+        assert.equal(
+            findExecutableProblem('lsp', 'C:\\work', windows({ 'C:\\tools\\lsp.bat': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem('lsp', 'C:\\work', windows({ 'C:\\tools\\lsp.cmd': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem('C:\\lsp\\lsp', 'C:\\work', windows({ 'C:\\lsp\\lsp.bat': 'executable' })),
+            undefined
+        );
         assert.equal(
             findExecutableProblem('lsp', 'C:\\work', windows({ 'C:\\tools\\lsp.exe': 'executable' })),
             undefined
@@ -115,9 +229,9 @@ suite('findExecutableProblem', () => {
     });
 
     test('Should run a name with another extension only as given on Windows', () => {
-        const env = windows({ 'C:\\tools\\lsp.bat': 'executable' });
+        const env = windows({ 'C:\\tools\\lsp.ps1': 'executable', 'C:\\tools\\lsp': 'executable' });
 
-        assert.equal(findExecutableProblem('lsp.bat', 'C:\\work', env), undefined);
+        assert.equal(findExecutableProblem('lsp.ps1', 'C:\\work', env), undefined);
         assert.equal(findExecutableProblem('lsp', 'C:\\work', env), "isn't on PATH");
     });
 

@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -70,7 +70,7 @@ suite('server-executable', function () {
     after(() => restarts?.dispose());
 
     test('Should run smithy.server.executable by name from PATH, ignoring smithy.server.version and smithy.server.javaHome', async () => {
-        assert.match(executable, /^smithy-language-server(\.bat)?$/);
+        assert.equal(executable, 'smithy-language-server');
         assert.equal(vscode.workspace.getConfiguration('smithy').get('server.version'), '0.1');
         assert.ok(vscode.workspace.getConfiguration('smithy').get('server.javaHome'));
 
@@ -95,7 +95,7 @@ suite('server-executable', function () {
         await assertRejected(
             t,
             `missing-${executable}`,
-            /smithy\.server\.executable is set to missing-smithy-language-server(\.bat)?, but it isn't on PATH\./
+            /smithy\.server\.executable is set to missing-smithy-language-server, but it isn't on PATH\./
         );
     });
 
@@ -132,18 +132,15 @@ suite('server-executable', function () {
     );
 
     test(
-        'Should keep the server running when changed to a name without .com or .exe on Windows',
+        'Should keep the server running when changed to a name whose only file has no extension on Windows',
         { skip: process.platform !== 'win32' && 'spawn runs names without an extension on this platform' },
         async (t) => {
-            // Windows doesn't run a file without an extension, such as the launch script for other platforms.
-            const file = join(bin, 'smithy-language-server');
-            if (!existsSync(file)) {
-                writeFileSync(file, '');
-            }
+            // Windows runs a name only through a file with a PATHEXT extension, and this name has none.
+            writeFileSync(join(bin, 'without-extension'), '');
             await assertRejected(
                 t,
-                'smithy-language-server',
-                /smithy\.server\.executable is set to smithy-language-server, but it isn't on PATH\./
+                'without-extension',
+                /smithy\.server\.executable is set to without-extension, but it isn't on PATH\./
             );
         }
     );

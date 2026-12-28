@@ -4,6 +4,7 @@
 
 - Fixed the language server status bar item showing `$(check) Smithy LS v<version> (latest)` when `smithy.server.version` is `latest.release` and the extension runs the newest installed version because it couldn't check for or download the latest release. It now shows `$(warning) Smithy LS v<version>`, and its tooltip says whether the check or the download failed [#352](https://github.com/smithy-lang/smithy-vscode/pull/352)
 - Fixed the language server status bar item and the version picker not changing the version when workspace settings set `smithy.server.version`. They changed only the user setting, which the workspace setting overrides. They now change the workspace setting [#354](https://github.com/smithy-lang/smithy-vscode/pull/354)
+- Fixed the extension rejecting `smithy.server.executable` on Windows when it is a name or path without an extension, such as `smithy-language-server`, and the file is a `.bat` or `.cmd` file, such as smithy-language-server's launch script. For a name, it showed `smithy.server.executable is set to smithy-language-server, but it isn't on PATH.`, and for a path, that it doesn't exist or isn't executable. The extension now tries the `PATHEXT` extensions like a terminal [#355](https://github.com/smithy-lang/smithy-vscode/pull/355)
 
 ## 0.12.1 (2026-12-28)
 
