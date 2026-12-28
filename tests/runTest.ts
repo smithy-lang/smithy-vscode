@@ -178,7 +178,7 @@ async function go() {
             if (run.settingsPath && existsSync(run.settingsPath)) {
                 const { default: getSettings, env: getEnv } = await import(pathToFileURL(run.settingsPath).href);
                 settings = await getSettings({ testDataPath, userDataDir: run.userDataDir });
-                env = getEnv?.({ testDataPath, userDataDir: run.userDataDir }) ?? {};
+                env = (await getEnv?.({ testDataPath, userDataDir: run.userDataDir })) ?? {};
             }
 
             writeFileSync(
