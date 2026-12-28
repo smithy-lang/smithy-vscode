@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -144,6 +144,32 @@ suite('server-executable', function () {
                 t,
                 'smithy-language-server',
                 /smithy\.server\.executable is set to smithy-language-server, but it isn't on PATH\./
+            );
+        }
+    );
+
+    // DIAG: what the extension does with a name or path that has a dot, when the file is a .bat file.
+    test(
+        'DIAG: rejects a name with a dot whose file is a .bat file on Windows',
+        { skip: process.platform !== 'win32' && 'DIAG for Windows' },
+        async (t) => {
+            copyFileSync(join(bin, 'smithy-language-server.bat'), join(bin, 'smithy-language-server-0.11.0.bat'));
+            await assertRejected(
+                t,
+                'smithy-language-server-0.11.0',
+                /smithy\.server\.executable is set to smithy-language-server-0\.11\.0, but it isn't on PATH\./
+            );
+        }
+    );
+
+    test(
+        'DIAG: rejects a path with a dot whose file is a .bat file on Windows',
+        { skip: process.platform !== 'win32' && 'DIAG for Windows' },
+        async (t) => {
+            await assertRejected(
+                t,
+                join(bin, 'smithy-language-server-0.11.0'),
+                /smithy\.server\.executable is set to .*smithy-language-server-0\.11\.0, but it doesn't exist\./
             );
         }
     );

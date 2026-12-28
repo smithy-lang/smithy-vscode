@@ -157,6 +157,34 @@ jobs:
           path: .vscode-test/maven-repository
           key: maven-${{ runner.os }}-${{ env.LSP_VERSION }}-${{ hashFiles('tests/*/workspace/**/smithy-build.json') }}
 
+      # DIAG: whether Windows terminals run lsp-0.11.0.bat for the name lsp-0.11.0, which has a dot.
+      - name: "DIAG: run a dotted name in cmd"
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          mkdir "%RUNNER_TEMP%\diag"
+          echo @echo DIAG ran %%~nx0> "%RUNNER_TEMP%\diag\lsp-0.11.0.bat"
+          set "PATH=%RUNNER_TEMP%\diag;%PATH%"
+          echo DIAG PATHEXT: %PATHEXT%
+          echo DIAG cmd name with .bat:
+          cmd /c lsp-0.11.0.bat
+          echo DIAG cmd name:
+          cmd /c lsp-0.11.0
+          echo DIAG cmd path:
+          cmd /c "%RUNNER_TEMP%\diag\lsp-0.11.0"
+          echo DIAG cmd done
+      - name: "DIAG: run a dotted name in PowerShell"
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:RUNNER_TEMP\diag;$env:PATH"
+          Write-Host "DIAG pwsh name:"
+          try { & "lsp-0.11.0" } catch { Write-Host "DIAG pwsh error: $_" }
+          Write-Host "DIAG pwsh path:"
+          try { & "$env:RUNNER_TEMP\diag\lsp-0.11.0" } catch { Write-Host "DIAG pwsh error: $_" }
+          Write-Host "DIAG pwsh done"
+          exit 0
+
       - name: Run tests
         if: runner.os == 'Linux'
         timeout-minutes: 10
