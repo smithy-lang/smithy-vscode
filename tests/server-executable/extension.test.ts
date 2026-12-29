@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { after, before, suite, test, type TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -167,6 +167,23 @@ suite('server-executable', function () {
         const since = restarts.stops;
         const workspaceFolder = vscode.workspace.workspaceFolders![0].uri.fsPath;
         await update('server.executable', relative(workspaceFolder, join(bin, executable)));
+        await restarts.waitForRestarts(since, 1);
+    });
+
+    test('Should restart the server when set to a name with a dot', async () => {
+        // On Windows, the copy is a .bat file that the name omits.
+        const extension = process.platform === 'win32' ? '.bat' : '';
+        copyFileSync(join(bin, executable + extension), join(bin, `${executable}-0.11.0${extension}`));
+
+        const since = restarts.stops;
+        await update('server.executable', `${executable}-0.11.0`);
+        await restarts.waitForRestarts(since, 1);
+    });
+
+    test('Should restart the server when set to a path with a dot', async () => {
+        const since = restarts.stops;
+        const workspaceFolder = vscode.workspace.workspaceFolders![0].uri.fsPath;
+        await update('server.executable', relative(workspaceFolder, join(bin, `${executable}-0.11.0`)));
         await restarts.waitForRestarts(since, 1);
     });
 });

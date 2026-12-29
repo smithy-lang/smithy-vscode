@@ -44,17 +44,19 @@ function pathExtensions({ PATHEXT }: Environment): string[] {
         .filter((extension) => /^\.(com|exe|bat|cmd)$/.test(extension));
 }
 
-// The file that a Windows terminal runs for `executable` from `cwd`, if `executable` is a path or
-// name without an extension: the first with a PATHEXT extension, which for a name is in `cwd` or
-// else on PATH. A name gives the full path.
+// The file with a PATHEXT extension that a Windows terminal runs for `executable` from `cwd`, or
+// undefined if it runs `executable` as given or finds no file. A terminal looks for a name in `cwd`
+// and then on PATH. In each directory, it looks for a name or path with a dot as given, and then
+// with each PATHEXT extension. A name gives the full path.
 function findWithPathExtension(executable: string, cwd: string, environment: Environment): string | undefined {
     const { basename, resolve } = win32;
-    if (basename(executable).slice(0, -1).includes('.')) {
-        return undefined;
-    }
-
+    const hasExtension = basename(executable).slice(0, -1).includes('.');
     const isName = basename(executable) === executable;
     for (const dir of isName ? ['', ...pathDirs(environment)] : ['']) {
+        if (hasExtension && environment.isFile(resolve(cwd, dir, executable))) {
+            return undefined;
+        }
+
         for (const extension of pathExtensions(environment)) {
             if (environment.isFile(resolve(cwd, dir, executable + extension))) {
                 return isName ? resolve(cwd, dir, executable + extension) : executable + extension;
@@ -76,10 +78,9 @@ export function findExecutableProblem(executable: string, cwd: string, environme
     // Windows also looks for a name in the current directory.
     const dirs = basename(executable) === executable ? [...(windows ? [''] : []), ...pathDirs(environment)] : [''];
     // Like spawn on Windows, which ignores PATHEXT: it runs a name as given only if it has an
-    // extension, and otherwise tries .com and .exe. Without an extension, executableCommand also
-    // finds .bat and .cmd files.
+    // extension, and then tries .com and .exe. executableCommand also finds .bat and .cmd files.
     const hasExtension = basename(executable).slice(0, -1).includes('.');
-    const extensions = windows ? [...(hasExtension ? [''] : pathExtensions(environment)), '.com', '.exe'] : [''];
+    const extensions = windows ? [...(hasExtension ? [''] : []), ...pathExtensions(environment), '.com', '.exe'] : [''];
 
     if (dirs.some((dir) => extensions.some((extension) => isExecutable(resolve(cwd, dir, executable + extension))))) {
         return undefined;
@@ -129,7 +130,7 @@ function isDirectory(path: string): boolean {
 // The command that runs `executable`, the smithy.server.executable setting, from `cwd`.
 export function executableCommand(executable: string, cwd: string, environment: Environment): Executable {
     // spawn ignores PATHEXT, so it doesn't find a .bat or .cmd file from a name or path without
-    // the extension.
+    // the .bat or .cmd extension.
     const found =
         environment.platform === 'win32'
             ? (findWithPathExtension(executable, cwd, environment) ?? executable)

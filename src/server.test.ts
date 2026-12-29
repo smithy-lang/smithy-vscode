@@ -174,6 +174,55 @@ suite('executableCommand', () => {
             options: { shell: true },
         });
     });
+
+    test('Should run the full path of a batch file for a name with a dot on Windows', () => {
+        const env = environment('win32', 'C:\\first;"C:\\Program Files\\lsp\\bin"', {
+            'C:\\Program Files\\lsp\\bin\\smithy-language-server-0.11.0.bat': 'executable',
+            'C:\\Program Files\\lsp\\bin\\server-0.11.0.cmd': 'executable',
+            'C:\\work\\local-0.11.0.bat': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('smithy-language-server-0.11.0', 'C:\\work', env), {
+            command: '"C:\\Program Files\\lsp\\bin\\smithy-language-server-0.11.0.bat"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('server-0.11.0', 'C:\\work', env), {
+            command: '"C:\\Program Files\\lsp\\bin\\server-0.11.0.cmd"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('local-0.11.0', 'C:\\work', env), {
+            command: '"C:\\work\\local-0.11.0.bat"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should add the batch file extension to a path with a dot on Windows', () => {
+        const env = environment('win32', 'C:\\tools', {
+            'C:\\lsp-0.11.0\\bin\\server-0.11.0.bat': 'executable',
+            'C:\\work\\bin\\server-0.11.0.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('C:\\lsp-0.11.0\\bin\\server-0.11.0', 'C:\\work', env), {
+            command: '"C:\\lsp-0.11.0\\bin\\server-0.11.0.bat"',
+            options: { shell: true },
+        });
+        assert.deepEqual(executableCommand('bin\\server-0.11.0', 'C:\\work', env), {
+            command: '"bin\\server-0.11.0.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should run a batch file for a name with a dot in a directory before the name as given on Windows', () => {
+        const env = environment('win32', 'C:\\first;C:\\second', {
+            'C:\\first\\server-0.11.0.bat': 'executable',
+            'C:\\second\\server-0.11.0': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server-0.11.0', 'C:\\work', env), {
+            command: '"C:\\first\\server-0.11.0.bat"',
+            options: { shell: true },
+        });
+    });
 });
 
 suite('findExecutableProblem', () => {
@@ -225,6 +274,25 @@ suite('findExecutableProblem', () => {
         );
         assert.equal(
             findExecutableProblem('C:\\lsp\\lsp', 'C:\\work', windows({ 'C:\\lsp\\lsp.exe': 'executable' })),
+            undefined
+        );
+    });
+
+    test('Should try .bat and .cmd for a name or path with a dot on Windows', () => {
+        assert.equal(
+            findExecutableProblem('lsp-0.11.0', 'C:\\work', windows({ 'C:\\tools\\lsp-0.11.0.bat': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem('lsp-0.11.0', 'C:\\work', windows({ 'C:\\tools\\lsp-0.11.0.cmd': 'executable' })),
+            undefined
+        );
+        assert.equal(
+            findExecutableProblem(
+                'C:\\lsp\\lsp-0.11.0',
+                'C:\\work',
+                windows({ 'C:\\lsp\\lsp-0.11.0.bat': 'executable' })
+            ),
             undefined
         );
     });
