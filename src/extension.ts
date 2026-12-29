@@ -15,6 +15,7 @@ import JarFileContentsProvider from './jar-file-contents.ts';
 import { logger } from './logger.ts';
 import SelectorHandler from './selector.ts';
 import {
+    clearPidOnExit,
     downloadedServerCommand,
     executableCommand,
     findExecutableProblem,
@@ -172,11 +173,18 @@ function queueServerUpdate(update: () => Promise<void>): Promise<void> {
     return result;
 }
 
-// Logs the server's stdout if the server exits before it answers initialize.
+// Logs the server's pid when it starts and exits, and its stdout if it exits before it answers
+// initialize. Keeps the client from force killing another process that got the pid of a server that
+// exited.
 class SmithyLanguageClient extends lsp.LanguageClient {
     protected override async createMessageTransports(encoding: string): Promise<lsp.MessageTransports> {
         const transports = await super.createMessageTransports(encoding);
         if (this.serverProcess) {
+            const pid = this.serverProcess.pid;
+            logger.info(`Started smithy-language-server with PID ${pid}`);
+            this.serverProcess.once('exit', () => logger.info(`smithy-language-server with PID ${pid} exited`));
+            clearPidOnExit(this.serverProcess);
+
             const stopWatching = watchStartupOutput(this.serverProcess, (message) => logger.error(message));
             // The client is starting, so the next state is the start's outcome. A failed start can
             // change state before the process closes, so only stop watching once it's running.

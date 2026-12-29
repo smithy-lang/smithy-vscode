@@ -18,12 +18,16 @@ suite('server-executable-exits', function () {
         assert.equal(starts.length, 1);
     });
 
-    test('Should log the output of a server that exits while starting', async () => {
+    test('Should log the output and PID of a server that exits while starting', async () => {
         await waitFor(
             'the server output in the Smithy log',
             () => readSmithyLog().includes('exited with code 1 while starting. Output: ERROR: exiting for the test'),
             RESTART_TIMEOUT_MS
         );
+
+        const pid = readSmithyLog().match(/Started smithy-language-server with PID (\d+)/)?.[1];
+        assert.ok(pid, 'the PID in the Smithy log');
+        assert.ok(readSmithyLog().includes(`smithy-language-server with PID ${pid} exited`));
     });
 
     test("Run Selector shows an error when the language server isn't running", async (t) => {
