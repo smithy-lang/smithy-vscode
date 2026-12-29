@@ -13,6 +13,7 @@ import downloadLanguageServerIfRequired, {
 } from './download-language-server.ts';
 import JarFileContentsProvider from './jar-file-contents.ts';
 import { logger } from './logger.ts';
+import { bugReportUrl, serverVersionField } from './report-issue.ts';
 import SelectorHandler from './selector.ts';
 import {
     clearPidOnExit,
@@ -66,6 +67,8 @@ const LATEST_RELEASE = 'latest.release';
 export async function activate(context: vscode.ExtensionContext) {
     // The client doesn't dispose a channel passed in via options, so we own its lifecycle.
     context.subscriptions.push(logger);
+    // Registered before the workspace trust check and server setup, so it works when the server doesn't start.
+    context.subscriptions.push(vscode.commands.registerCommand('smithy.reportIssue', () => reportIssue(context)));
 
     // The language server loads the project's dependencies, and Smithy runs trait and validator classes
     // from them, so starting it can run code from the workspace.
@@ -149,6 +152,25 @@ async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Pro
         showStopReason(err);
         throw err;
     });
+}
+
+// Opens the bug report form with the extension, language server, editor and OS versions filled in.
+async function reportIssue(context: vscode.ExtensionContext): Promise<void> {
+    const url = bugReportUrl({
+        extensionVersion: context.extension.packageJSON.version,
+        serverVersion: serverVersionField(
+            config.getServerVersion(),
+            config.getServerExecutable(),
+            runningServer && {
+                version: client?.initializeResult?.serverInfo?.version ?? runningServer.version,
+                executable: runningServer.executable,
+            }
+        ),
+        editor: `${vscode.env.appName} ${vscode.version}`,
+        os: `${process.platform} ${process.arch}`,
+    });
+
+    await vscode.env.openExternal(vscode.Uri.parse(url));
 }
 
 // Shows `message` with a Retry button, which calls `retry`, and a button that shows the Smithy output channel.
