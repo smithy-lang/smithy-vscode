@@ -73,6 +73,19 @@ function trackDecorations(t: TestContext, editor: TextEditor) {
 }
 
 suite('selector', function () {
+    // First, since the input is prefilled with the last expression that ran.
+    test('Starts with an empty input that shows a placeholder', async (t) => {
+        await waitForServerStartup();
+
+        const showInputBox = t.mock.method(vscode.window, 'showInputBox', async () => undefined);
+
+        await vscode.commands.executeCommand('smithy.runSelector');
+
+        const options = showInputBox.mock.calls[0].arguments[0];
+        assert.ok(!options?.value, `The input was prefilled with ${options?.value}`);
+        assert.equal(options?.placeHolder, 'Enter selector expression');
+    });
+
     test('Decorates the selected shapes in the active file', async (t) => {
         const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
         assert.deepEqual(await runSelector(t, doc), operationLines(doc));
