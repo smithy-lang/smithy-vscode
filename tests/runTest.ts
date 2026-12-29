@@ -30,9 +30,14 @@ import {
 // variables for its extension host. To save starting VS Code and the language server for
 // every suite, suites share one VS Code instance, opened on a multi-root workspace with each suite's
 // workspace as a folder.
-const suites = readdirSync(import.meta.dirname)
+const allSuites = readdirSync(import.meta.dirname)
     .filter((name) => existsSync(resolve(import.meta.dirname, name, 'workspace')))
     .sort();
+
+// Suites named on the command line, such as `npm run test-extension -- formatter java-home`, or every
+// suite if none are named.
+const selectedSuites = process.argv.slice(2);
+const suites = selectedSuites.length > 0 ? allSuites.filter((suite) => selectedSuites.includes(suite)) : allSuites;
 
 // Suites that need their own VS Code instance:
 // - activation-none: checks that the extension doesn't activate until a Smithy document opens.
@@ -53,6 +58,11 @@ const isolatedSuites = [
 ];
 
 async function go() {
+    const unknownSuites = selectedSuites.filter((suite) => !allSuites.includes(suite));
+    if (unknownSuites.length > 0) {
+        throw new Error(`Unknown test suites: ${unknownSuites.join(', ')}. Suites are: ${allSuites.join(', ')}`);
+    }
+
     const extensionDevelopmentPath = resolve(import.meta.dirname, '..');
     // VS Code version to test against, such as `1.114.0`. Defaults to the latest Stable release.
     const version = process.env.VSCODE_TEST_VERSION || 'stable';
@@ -79,6 +89,16 @@ async function go() {
     // Resolve and download VS Code once, rather than for every run.
     const vscodeExecutablePath = await downloadAndUnzipVSCode(version);
     const sharedSuites = suites.filter((suite) => !isolatedSuites.includes(suite));
+
+    // The shared run downloads the language server, which some isolated suites copy. If only isolated
+    // suites are selected and it isn't installed yet, also run formatter, which has no Maven dependencies.
+    const installRoot = resolve(extensionStorage, 'language-server');
+    const installed = existsSync(installRoot) && readdirSync(installRoot).some((name) => /^\d+\.\d+\.\d+$/.test(name));
+    if (sharedSuites.length === 0 && !installed) {
+        console.log('Also running formatter, which downloads the language server');
+        sharedSuites.push('formatter');
+    }
+
     const sharedWorkspace = resolve(testDataPath, 'suites.code-workspace');
     writeFileSync(
         sharedWorkspace,
@@ -270,7 +290,11 @@ async function go() {
     }
 
     const [sharedRun, ...isolatedRuns] = runs;
-    await test(sharedRun.suites.join(', '), (t) => launch(t, sharedRun));
+    // Skipped when only isolated suites are selected and the language server is installed.
+    if (sharedRun.suites.length > 0) {
+        await test(sharedRun.suites.join(', '), (t) => launch(t, sharedRun));
+    }
+
     await suite('isolated suites', { concurrency: parallelism }, () => {
         for (const run of isolatedRuns) {
             test(run.suites.join(', '), (t) => launch(t, run));
