@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 
 // Runs the language server launch script passed as the first argument, and passes LSP messages between it
 // and the client. Kills the server when a Run Selector or JAR file contents request arrives, so the client
-// gets no response, and exits when the server does, as the launch script would.
+// gets no response, and exits when the server does, as the launch script would. A Run Selector request
+// for the NoResponse shape gets no response either, but the server keeps running.
 const launchScript = process.argv[2];
 const server =
     process.platform === 'win32'
@@ -11,7 +12,12 @@ const server =
 server.stdout.pipe(process.stdout);
 
 process.stdin.on('data', (chunk: Buffer) => {
-    if (/"method":\s*"smithy\/(selectorCommand|jarFileContents)"/.test(chunk.toString())) {
+    const messages = chunk.toString();
+    if (messages.includes('NoResponse')) {
+        return;
+    }
+
+    if (/"method":\s*"smithy\/(selectorCommand|jarFileContents)"/.test(messages)) {
         server.kill('SIGKILL');
     } else {
         server.stdin.write(chunk);
