@@ -241,7 +241,16 @@ async function startClient(
         // The default handler also restarts a server that exits while starting, up to 4 times, each
         // with its own error. Restart only a server that was running.
         errorHandler: {
-            error: (error, message, count) => defaultErrorHandler.error(error, message, count),
+            error: (error, message, count) => {
+                // The server's input closed, for example because the server exited. Let the client handle
+                // the connection closing, which restarts the server like any other crash. The default
+                // handler would stop the client instead, so the server wouldn't restart.
+                if (newClient.serverProcess?.stdin?.writable === false) {
+                    return { action: lsp.ErrorAction.Continue, handled: true };
+                }
+
+                return defaultErrorHandler.error(error, message, count);
+            },
             closed: async () => {
                 if (!newClient.isRunning()) {
                     return { action: lsp.CloseAction.DoNotRestart, handled: true };
