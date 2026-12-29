@@ -32,10 +32,21 @@ suite('server-executable-exits-mid-request', { timeout: 30_000 }, function () {
 
     test('Run Selector shows an error when the language server exits before it responds', async (t) => {
         await waitForServerStartup();
+
+        // The client queues didOpen for a document that isn't visible when the server registers
+        // document sync, until it next sends the server a message. Showing the document would make
+        // the client send other requests, so open it after the registration instead.
+        await waitFor(
+            'the server to register didOpen for Smithy files',
+            () => readSmithyLog().includes('"id": "SyncSmithyFiles/Open"'),
+            10_000
+        );
+
         const doc = await vscode.workspace.openTextDocument(getDocUri(import.meta.dirname, 'main.smithy'));
         // The server has then finished registering its capabilities, so the client isn't writing to
         // it when it exits.
         await waitForPublishedDiagnostics(doc.uri);
+
         const setDecorations = t.mock.fn();
         t.mock.getter(vscode.window, 'activeTextEditor', () => ({ document: doc, setDecorations }));
         t.mock.method(vscode.window, 'showInputBox', async () => '*');
