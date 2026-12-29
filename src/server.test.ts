@@ -59,7 +59,7 @@ suite('executableCommand', () => {
         );
     });
 
-    test('Should run the full path of a batch file name only if it is on PATH on Windows', () => {
+    test('Should run the full path of a batch file name only if it is found on Windows', () => {
         const env = environment('win32', 'C:\\first;C:\\Program Files\\lsp', {
             'C:\\Program Files\\lsp\\server.cmd': 'executable',
         });
@@ -70,6 +70,39 @@ suite('executableCommand', () => {
         });
         assert.deepEqual(executableCommand('other.cmd', 'C:\\work', env), {
             command: '"other.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should run the full path of a batch file name in the working directory on Windows', () => {
+        const env = environment('win32', 'C:\\tools', { 'C:\\work\\server.cmd': 'executable' });
+
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
+            command: '"C:\\work\\server.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should find a batch file name in the working directory before PATH on Windows', () => {
+        const env = environment('win32', 'C:\\tools', {
+            'C:\\work\\server.cmd': 'executable',
+            'C:\\tools\\server.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
+            command: '"C:\\work\\server.cmd"',
+            options: { shell: true },
+        });
+    });
+
+    test('Should skip a directory named like a batch file name on PATH on Windows', () => {
+        const env = environment('win32', 'C:\\first;C:\\second', {
+            'C:\\first\\server.cmd': 'directory',
+            'C:\\second\\server.cmd': 'executable',
+        });
+
+        assert.deepEqual(executableCommand('server.cmd', 'C:\\work', env), {
+            command: '"C:\\second\\server.cmd"',
             options: { shell: true },
         });
     });
@@ -127,7 +160,7 @@ suite('executableCommand', () => {
             options: { shell: true },
         });
         assert.deepEqual(executableCommand('bin\\server', 'C:\\work', env), {
-            command: '"bin\\server.cmd"',
+            command: '"C:\\work\\bin\\server.cmd"',
             options: { shell: true },
         });
     });
@@ -145,6 +178,20 @@ suite('executableCommand', () => {
             executableCommand('server', 'C:\\work', environment('win32', 'C:\\tools', entries, '.BAT;.EXE')),
             { command: '"C:\\tools\\server.bat"', options: { shell: true } }
         );
+    });
+
+    test('Should find a PATHEXT match on PATH before .com and .exe files that PATHEXT omits on Windows', () => {
+        const env = environment(
+            'win32',
+            'C:\\b;C:\\a',
+            { 'C:\\b\\server.exe': 'executable', 'C:\\a\\server.cmd': 'executable' },
+            '.CMD'
+        );
+
+        assert.deepEqual(executableCommand('server', 'C:\\work', env), {
+            command: '"C:\\a\\server.cmd"',
+            options: { shell: true },
+        });
     });
 
     test('Should skip PATHEXT extensions other than .com, .exe, .bat and .cmd on Windows', () => {
@@ -207,7 +254,7 @@ suite('executableCommand', () => {
             options: { shell: true },
         });
         assert.deepEqual(executableCommand('bin\\server-0.11.0', 'C:\\work', env), {
-            command: '"bin\\server-0.11.0.cmd"',
+            command: '"C:\\work\\bin\\server-0.11.0.cmd"',
             options: { shell: true },
         });
     });
