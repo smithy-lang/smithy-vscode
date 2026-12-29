@@ -69,10 +69,11 @@ suite('server-executable-exits-mid-request', { timeout: 30_000 }, function () {
         t.mock.method(vscode.window, 'showInputBox', async () => '[id = example.weather#NoResponse]');
         const showErrorMessage = t.mock.method(vscode.window, 'showErrorMessage', async () => undefined);
 
-        const selectorRequests = () => readSmithyLog().split("Sending request 'smithy/selectorCommand").length - 1;
-        const sent = selectorRequests();
+        // The client logs "Sending request" before it writes the request, so wait for the proxy instead.
+        const selectorRequests = () => readSmithyLog().split('Test proxy received a NoResponse request').length - 1;
+        const received = selectorRequests();
         const command = vscode.commands.executeCommand('smithy.runSelector');
-        await waitFor('the selector request to be sent', () => selectorRequests() > sent);
+        await waitFor('the proxy to receive the selector request', () => selectorRequests() > received, 10_000);
 
         // What Node.js does when a write to a server that exited fails, before the client sees the
         // server's output close.
