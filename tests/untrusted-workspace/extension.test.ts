@@ -22,4 +22,10 @@ suite('untrusted-workspace', function () {
             assert.ok(!commands.includes(command), `${command} is registered`);
         }
     });
+
+    test('Should register the report issue command', async () => {
+        // Not run here: this suite runs the installed extension, whose vscode.env the test can't mock.
+        const commands = await vscode.commands.getCommands(true);
+        assert.ok(commands.includes('smithy.reportIssue'));
+    });
 });

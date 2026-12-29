@@ -5,6 +5,12 @@ description: Report a problem with the Smithy extension or language server.
 labels: ["bug"]
 
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        To open this form with the extension, language server, editor and operating system versions filled in, run
+        "Smithy: Report Issue" from the Command Palette.
+
   - type: textarea
     id: description
     attributes:

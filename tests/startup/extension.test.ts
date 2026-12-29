@@ -5,8 +5,10 @@ import { createRequire } from 'node:module';
 import { suite, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 
+import type { Uri } from 'vscode';
+
 import { clearPidOnExit } from '../../src/server.ts';
-import { getDocUri, waitForPublishedDiagnostics, vscode } from '../helper.ts';
+import { getDocUri, waitForPublishedDiagnostics, waitForServerStartup, vscode } from '../helper.ts';
 
 // Required like vscode in helper.ts, since the client requires vscode.
 const lsp: typeof import('vscode-languageclient/node') = createRequire(import.meta.url)('vscode-languageclient/node');
@@ -58,5 +60,22 @@ suite('startup', function () {
         await setTimeout(3000);
         assert.equal(other.exitCode, null);
         assert.equal(other.signalCode, null);
+    });
+
+    test('Should open the bug report form with the running versions filled in', async (t) => {
+        await waitForServerStartup();
+        const openExternal = t.mock.method(vscode.env, 'openExternal', async (_target: Uri) => true);
+
+        await vscode.commands.executeCommand('smithy.reportIssue');
+
+        assert.equal(openExternal.mock.callCount(), 1);
+        const url = new URL(openExternal.mock.calls[0].arguments[0].toString(true));
+        const extension = vscode.extensions.getExtension('smithy.smithy-vscode-extension');
+        assert.equal(url.origin + url.pathname, 'https://github.com/smithy-lang/smithy-vscode/issues/new');
+        assert.equal(url.searchParams.get('template'), 'bug_report.yml');
+        assert.equal(url.searchParams.get('extension-version'), extension?.packageJSON.version);
+        assert.match(url.searchParams.get('server-version') ?? '', /^\d+\.\d+\.\d+$/);
+        assert.equal(url.searchParams.get('editor'), `${vscode.env.appName} ${vscode.version}`);
+        assert.equal(url.searchParams.get('os'), `${process.platform} ${process.arch}`);
     });
 });

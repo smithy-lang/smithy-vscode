@@ -77,6 +77,11 @@
                 "command": "smithy.toggleVersionPolicy",
                 "title": "Change Language Server Version",
                 "category": "Smithy"
+            },
+            {
+                "command": "smithy.reportIssue",
+                "title": "Report Issue",
+                "category": "Smithy"
             }
         ],
         "menus": {
