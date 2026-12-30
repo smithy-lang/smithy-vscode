@@ -136,7 +136,7 @@ suite('server-version-download-fails', function () {
                     { pattern: '**/{smithy-build,.smithy-project}.json' },
                 ],
                 name: 'Smithy Language Server',
-                command: { command: 'smithy.toggleVersionPolicy', title: 'Change Version' },
+                command: { command: 'smithy.toggleVersionPolicy', title: 'Use Latest' },
                 text: 'Smithy LS',
                 detail: 'Not running: smithy-language-server 0.99.0 has no GitHub release (404 Not Found). Pinned to v0.99.0.',
                 severity: vscode.LanguageStatusSeverity.Error,
@@ -215,7 +215,7 @@ suite('server-version-download-fails', function () {
         );
     });
 
-    test("Should hide Change Version while smithy.server.executable is set, and show a warning after removing it when the latest release can't be checked", async (t) => {
+    test("Should hide the version link while smithy.server.executable is set, and show a warning after removing it when the latest release can't be checked", async (t) => {
         assert.ok(statusItem);
         const { version: installed, installDir } = newestInstalled();
 
@@ -287,7 +287,7 @@ suite('server-version-download-fails', function () {
                 text: `Smithy LS v${installed}`,
                 detail: "Couldn't check for the latest release. The extension checks once every 24 hours.",
                 severity: vscode.LanguageStatusSeverity.Warning,
-                command: { command: 'smithy.toggleVersionPolicy', title: 'Change Version' },
+                command: { command: 'smithy.toggleVersionPolicy', title: 'Pin a Version' },
             }
         );
     });

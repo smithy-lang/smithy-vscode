@@ -496,10 +496,14 @@ function updateVersionStatusItem(): void {
         warning: vscode.LanguageStatusSeverity.Warning,
         error: vscode.LanguageStatusSeverity.Error,
     }[severity];
-    // smithy.server.version is ignored while smithy.server.executable is set.
-    item.command = config.getServerExecutable()
-        ? undefined
-        : { command: 'smithy.toggleVersionPolicy', title: 'Change Version' };
+    // smithy.server.version is ignored while smithy.server.executable is set. Otherwise the title says
+    // what toggleVersionPolicy does for the setting.
+    if (config.getServerExecutable()) {
+        item.command = undefined;
+    } else {
+        const title = config.getServerVersion() === LATEST_RELEASE ? 'Pin a Version' : 'Use Latest';
+        item.command = { command: 'smithy.toggleVersionPolicy', title };
+    }
 }
 
 // Returns undefined if the releases feed can't be fetched or parsed.
