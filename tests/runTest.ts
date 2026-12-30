@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
     createWriteStream,
     existsSync,
+    globSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -246,6 +247,17 @@ async function go() {
                 stdout: output,
                 stderr: output,
             });
+
+            const exthostLog = globSync('logs/*/window1/exthost/exthost.log', { cwd: run.userDataDir }).sort().at(-1);
+            if (exthostLog) {
+                const log = readFileSync(resolve(run.userDataDir, exthostLog), 'utf-8');
+                // Scope to deactivate() so unrelated client errors such as doInitialize() aren't flagged.
+                for (const entry of log.split(/(?=^\d{4}-)/m)) {
+                    if (entry.includes('[as deactivate]')) {
+                        assert.doesNotMatch(entry, /Client is not running and can't be stopped/);
+                    }
+                }
+            }
         } finally {
             logResources(`Ended ${t.name}, ${--running} running`);
             output.end();
