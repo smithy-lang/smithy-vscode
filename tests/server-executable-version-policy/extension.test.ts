@@ -11,8 +11,8 @@ suite('server-executable-version-policy', function () {
 
     const userVersion = () => vscode.workspace.getConfiguration('smithy').inspect('server.version')?.globalValue;
 
-    // Runs Smithy: Change Language Server Version, which the status bar item also runs. Returns whether
-    // it showed IGNORED_MESSAGE, and how many times it opened the version picker.
+    // Runs Smithy: Change Language Server Version, which the language status item's link also runs.
+    // Returns whether it showed IGNORED_MESSAGE, and how many times it opened the version picker.
     const changeVersion = async () => {
         const since = showInformationMessage.mock.callCount();
         const showQuickPick = mock.method(vscode.window, 'showQuickPick', async (items: readonly string[]) => items[0]);

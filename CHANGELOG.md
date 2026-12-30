@@ -1,5 +1,9 @@
 # Smithy VSCode Extension Changelog
 
+## next
+
+- **Breaking:** Changed the language server status bar item to a language status item, which VS Code shows under the `{}` indicator next to the language mode only while a `.smithy`, `smithy-build.json` or `.smithy-project.json` file is the active editor. Its text drops the `$(check)`, `$(warning)` and `$(error)` icons, for example `Smithy LS v0.11.0 (latest)`, since VS Code shows the item's severity with its own icon. A link runs `Smithy: Change Language Server Version`, except while `smithy.server.executable` is set. It says what the command does: "Pin a Version" when `smithy.server.version` is `latest.release`, and "Use Latest" when it's pinned. Instead of the tooltip, the flyout shows a short detail after the text with what the text doesn't say, such as `Not running: fetch failed. Using the latest release.` When no server is running, the item and the `{}` indicator show an error, and when `latest.release` runs an older installed version, a warning. A pinned item shows these in the status bar's error and warning colors. You can pin it to the status bar from the `{}` flyout, where it also shows only for those files [#384](https://github.com/smithy-lang/smithy-vscode/pull/384)
+
 ## 0.12.2 (2026-12-30)
 
 - Changed the extension to log smithy-language-server's process ID when the server starts and when it exits, for example `Started smithy-language-server with PID 1234` and `smithy-language-server with PID 1234 exited`. For a `.bat` or `.cmd` server on Windows, such as smithy-language-server's launch script, this is the process ID of the `cmd.exe` that runs it [#363](https://github.com/smithy-lang/smithy-vscode/pull/363)

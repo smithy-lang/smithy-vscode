@@ -337,7 +337,7 @@ suite('server-version', function () {
         assert.ok(restarts.published);
     });
 
-    test('Should keep the server running without fetching VERSION when the status bar switches from the latest version to latest.release', async (t) => {
+    test('Should keep the server running without fetching VERSION when Change Language Server Version switches from the latest version to latest.release', async (t) => {
         const since = restarts.stops;
         // Restored automatically when the test finishes.
         const fetch = globalThis.fetch;
@@ -472,7 +472,7 @@ suite('server-version', function () {
         });
     });
 
-    test('Should keep the server running when the status bar picks the version it runs', async () => {
+    test('Should keep the server running when Change Language Server Version picks the version it runs', async () => {
         const since = restarts.stops;
         let done = false;
         const toggled = Promise.resolve(vscode.commands.executeCommand('smithy.toggleVersionPolicy')).finally(
@@ -509,7 +509,7 @@ suite('server-version', function () {
             rmSync(resolve(import.meta.dirname, 'workspace', '.vscode'), { recursive: true, force: true });
         });
 
-        test('Should pin the version in workspace settings when the status bar picks one', async (t) => {
+        test('Should pin the version in workspace settings when Change Language Server Version picks one', async (t) => {
             // latest.release resolves to newestVersion, so this doesn't restart the server.
             await vscode.workspace
                 .getConfiguration('smithy')
@@ -526,7 +526,7 @@ suite('server-version', function () {
             await restarts.waitForRestarts(since, 1);
         });
 
-        test('Should switch to latest.release in workspace settings when the status bar is clicked', async (t) => {
+        test('Should switch to latest.release in workspace settings when Change Language Server Version runs', async (t) => {
             // The previous test left this pin, so this doesn't restart the server.
             await vscode.workspace
                 .getConfiguration('smithy')
