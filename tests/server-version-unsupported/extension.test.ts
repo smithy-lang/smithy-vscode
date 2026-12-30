@@ -29,7 +29,7 @@ suite('server-version-unsupported', function () {
         );
     });
 
-    test('Should start the server when the status bar switches to latest.release after activation failed', async (t) => {
+    test('Should start the server when Change Version switches to latest.release after activation failed', async (t) => {
         const ext = vscode.extensions.getExtension('smithy.smithy-vscode-extension');
         assert.ok(ext);
         await assert.rejects(async () => ext.activate(), /Unsupported smithy-language-server version: 0\.7\.0/);

@@ -46,10 +46,10 @@ let runningServer:
 // Why no language server is running, if it couldn't be set up or started, or it stopped.
 let stopReason: string | undefined;
 
-// Shows the client's state in the status bar item.
+// Shows the client's state in the language status item.
 let clientStateListener: vscode.Disposable | undefined;
 
-let versionStatusBarItem: vscode.StatusBarItem;
+let versionStatusItem: vscode.LanguageStatusItem;
 
 // Settles once the language server's current start or restart, if any, finishes.
 let serverUpdates: Promise<unknown> = Promise.resolve();
@@ -63,6 +63,13 @@ const AVAILABLE_VERSIONS_KEY = 'smithy.availableVersions';
 // The last attempt to resolve latest.release.
 const LATEST_VERSION_KEY = 'smithy.latestVersion';
 const LATEST_RELEASE = 'latest.release';
+
+// The documents that the language server handles, which also show the language status item.
+const DOCUMENT_SELECTOR = [
+    { language: 'smithy' },
+    { scheme: 'smithyjar' },
+    { pattern: '**/{smithy-build,.smithy-project}.json' },
+];
 
 export async function activate(context: vscode.ExtensionContext) {
     // The client doesn't dispose a channel passed in via options, so we own its lifecycle.
@@ -92,8 +99,8 @@ export async function activate(context: vscode.ExtensionContext) {
 async function activateInTrustedWorkspace(context: vscode.ExtensionContext): Promise<void> {
     globalState = context.globalState;
     void promptVersionPolicy(context);
-    createVersionStatusBarItem(context);
-    // Registered before getServer, so the status bar item still works if the server can't be set up.
+    createVersionStatusItem(context);
+    // Registered before getServer, so the language status item's command still works if the server can't be set up.
     context.subscriptions.push(vscode.commands.registerCommand('smithy.toggleVersionPolicy', toggleVersionPolicy));
 
     // The client rejects requests once it stops or fails to start. While it's starting, requests wait for it.
@@ -234,7 +241,7 @@ async function startClient(
     fallback: Fallback | undefined
 ): Promise<void> {
     if (client) {
-        // Otherwise the status bar item shows the server as stopped while it restarts.
+        // Otherwise the language status item shows the server as stopped while it restarts.
         clientStateListener?.dispose();
         // dispose() throws if the client isn't running, for example because it failed to start.
         await client
@@ -243,7 +250,7 @@ async function startClient(
     }
     runningServer = undefined;
     stopReason = undefined;
-    updateVersionStatusBarItem();
+    updateVersionStatusItem();
 
     const initializationOptions = getInitializationOptions();
     const newClient: lsp.LanguageClient = new SmithyLanguageClient('smithy', 'Smithy', server, {
@@ -252,11 +259,7 @@ async function startClient(
         revealOutputChannelOn: lsp.RevealOutputChannelOn.Never,
         progressOnInitialization: true,
 
-        documentSelector: [
-            { language: 'smithy' },
-            { scheme: 'smithyjar' },
-            { pattern: '**/{smithy-build,.smithy-project}.json' },
-        ],
+        documentSelector: DOCUMENT_SELECTOR,
 
         initializationOptions,
 
@@ -296,7 +299,7 @@ async function startClient(
         } else {
             stopReason = closedMessage ?? 'smithy-language-server stopped. See the output for more information.';
         }
-        updateVersionStatusBarItem();
+        updateVersionStatusItem();
     });
     await client.start();
 
@@ -307,7 +310,7 @@ async function startClient(
     }
 
     runningServer = { launch: launchOf(server, initializationOptions), version, versionSetting, executable, fallback };
-    updateVersionStatusBarItem();
+    updateVersionStatusItem();
 }
 
 // Restarts the language server if the settings resolve to a command or initialization options other
@@ -384,7 +387,7 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
             // For example, smithy.server.version changed to latest.release, which is the running version.
             runningServer.versionSetting = versionSetting;
             runningServer.fallback = fallback;
-            updateVersionStatusBarItem();
+            updateVersionStatusItem();
             return;
         }
 
@@ -397,10 +400,10 @@ function restartServer(context: vscode.ExtensionContext, changed: string[], mess
     });
 }
 
-// Shows `err` in the status bar item as why no language server is running.
+// Shows `err` in the language status item as why no language server is running.
 function showStopReason(err: unknown): void {
     stopReason = err instanceof Error ? err.message : String(err);
-    updateVersionStatusBarItem();
+    updateVersionStatusItem();
 }
 
 // The server reads these only when it starts.
@@ -448,20 +451,21 @@ async function promptVersionPolicy(context: vscode.ExtensionContext): Promise<vo
     }
 }
 
-function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
-    const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-    item.command = 'smithy.toggleVersionPolicy';
-    versionStatusBarItem = item;
+// Shows the language server's status next to the language mode while a document that the server
+// handles is the active editor.
+function createVersionStatusItem(context: vscode.ExtensionContext): void {
+    const item = vscode.languages.createLanguageStatusItem('smithy.server', DOCUMENT_SELECTOR);
+    item.name = 'Smithy Language Server';
+    versionStatusItem = item;
 
-    updateVersionStatusBarItem();
-    item.show();
+    updateVersionStatusItem();
     context.subscriptions.push(item);
 
-    // Update status bar when configuration changes
+    // Update the item when configuration changes
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (e.affectsConfiguration('smithy.server.version') || e.affectsConfiguration('smithy.server.executable')) {
-                updateVersionStatusBarItem();
+                updateVersionStatusItem();
             }
         })
     );
@@ -469,8 +473,8 @@ function createVersionStatusBarItem(context: vscode.ExtensionContext): void {
 
 // Shows the version that the running language server reports, or else the version that the
 // extension downloaded. Servers before 0.11.0 don't report their version.
-function updateVersionStatusBarItem(): void {
-    const item = versionStatusBarItem;
+function updateVersionStatusItem(): void {
+    const item = versionStatusItem;
     const running = runningServer && {
         versionSetting: runningServer.versionSetting,
         executable: runningServer.executable,
@@ -479,14 +483,23 @@ function updateVersionStatusBarItem(): void {
             ? (client.initializeResult?.serverInfo?.version ?? runningServer.version)
             : undefined,
     };
-    const { text, tooltip } = getVersionStatus(
+    const { text, detail, severity } = getVersionStatus(
         config.getServerVersion(),
         config.getServerExecutable(),
         running,
         stopReason
     );
     item.text = text;
-    item.tooltip = tooltip;
+    item.detail = detail;
+    item.severity = {
+        information: vscode.LanguageStatusSeverity.Information,
+        warning: vscode.LanguageStatusSeverity.Warning,
+        error: vscode.LanguageStatusSeverity.Error,
+    }[severity];
+    // smithy.server.version is ignored while smithy.server.executable is set.
+    item.command = config.getServerExecutable()
+        ? undefined
+        : { command: 'smithy.toggleVersionPolicy', title: 'Change Version' };
 }
 
 // Returns undefined if the releases feed can't be fetched or parsed.
