@@ -9,7 +9,7 @@ export default class SelectorHandler {
     // Returns the current client, which changes when the language server restarts, or undefined while
     // no language server is running.
     private getClient: () => lsp.LanguageClient | undefined;
-    private expression: string = 'Enter selector expression';
+    private expression: string = '';
     private decorationType: vscode.TextEditorDecorationType;
 
     constructor(getClient: () => lsp.LanguageClient | undefined) {
@@ -20,6 +20,7 @@ export default class SelectorHandler {
     async run() {
         const expression = await vscode.window.showInputBox({
             title: 'Run a selector',
+            placeHolder: 'Enter selector expression',
             value: this.expression,
         });
 
