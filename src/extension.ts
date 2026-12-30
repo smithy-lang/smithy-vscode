@@ -428,6 +428,13 @@ async function promptVersionPolicy(context: vscode.ExtensionContext): Promise<vo
         return;
     }
 
+    // smithy.server.version is ignored while smithy.server.executable is set, so don't ask
+    // the user to choose a version policy, and don't record the prompt as shown: it should
+    // still appear on the first activation after the executable setting is removed.
+    if (config.getServerExecutable()) {
+        return;
+    }
+
     const pinVersion = 'Pin a version';
     const choice = await vscode.window.showInformationMessage(
         'The Smithy extension can automatically use the latest Smithy Language Server, or you can pin a specific version.',
@@ -544,6 +551,13 @@ async function pickAndPinVersion(): Promise<void> {
 }
 
 async function toggleVersionPolicy(): Promise<void> {
+    if (config.getServerExecutable()) {
+        void vscode.window.showInformationMessage(
+            'smithy.server.version is ignored while smithy.server.executable is set.'
+        );
+        return;
+    }
+
     if (config.getServerVersion() === LATEST_RELEASE) {
         await pickAndPinVersion();
     } else {

@@ -13,6 +13,24 @@ suite('server-executable-missing', function () {
         );
     });
 
+    test('Should leave smithy.server.version unchanged when the version command runs while smithy.server.executable is set', async (t) => {
+        const before = vscode.workspace.getConfiguration('smithy').inspect('server.version');
+        const showInformationMessage = t.mock.method(vscode.window, 'showInformationMessage', async () => undefined);
+        const showQuickPick = t.mock.method(vscode.window, 'showQuickPick', async () => undefined);
+
+        await vscode.commands.executeCommand('smithy.toggleVersionPolicy');
+
+        const after = vscode.workspace.getConfiguration('smithy').inspect('server.version');
+        assert.deepStrictEqual(after?.globalValue, before?.globalValue);
+        assert.deepStrictEqual(after?.workspaceValue, before?.workspaceValue);
+        assert.equal(showQuickPick.mock.callCount(), 0);
+        assert.equal(showInformationMessage.mock.callCount(), 1);
+        assert.match(
+            String(showInformationMessage.mock.calls[0].arguments[0]),
+            /smithy\.server\.version is ignored while smithy\.server\.executable is set/
+        );
+    });
+
     test('Should start the server when smithy.server.executable is removed after activation failed', async (t) => {
         const mainUri = getDocUri(import.meta.dirname, 'main.smithy');
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(mainUri));
