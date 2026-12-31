@@ -420,7 +420,14 @@ export function deactivate(): Thenable<void> | undefined {
     if (!client) {
         return undefined;
     }
-    return client.stop();
+    // stop() rejects if the client isn't running, for example because a restart is starting or failed.
+    return client.stop().catch((err: unknown) => {
+        try {
+            logger.warn(`Couldn't stop smithy-language-server: ${String(err)}`);
+        } catch {
+            // The output channel is already closed when VS Code shuts down.
+        }
+    });
 }
 
 async function promptVersionPolicy(context: vscode.ExtensionContext): Promise<void> {
