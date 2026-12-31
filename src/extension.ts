@@ -63,6 +63,7 @@ const AVAILABLE_VERSIONS_KEY = 'smithy.availableVersions';
 // The last attempt to resolve latest.release.
 const LATEST_VERSION_KEY = 'smithy.latestVersion';
 const LATEST_RELEASE = 'latest.release';
+const VERSION_IGNORED_MESSAGE = 'smithy.server.version is ignored while smithy.server.executable is set.';
 
 export async function activate(context: vscode.ExtensionContext) {
     // The client doesn't dispose a channel passed in via options, so we own its lifecycle.
@@ -516,6 +517,11 @@ async function fetchAndStoreAvailableVersions(): Promise<string[] | undefined> {
 }
 
 async function pickAndPinVersion(): Promise<void> {
+    if (config.getServerExecutable()) {
+        vscode.window.showInformationMessage(VERSION_IGNORED_MESSAGE);
+        return;
+    }
+
     // Filtered again, since a newer extension may support fewer versions than the one that stored them.
     let versions = globalState.get<string[]>(AVAILABLE_VERSIONS_KEY)?.filter(isSupportedVersion);
     if (versions?.length) {
@@ -551,7 +557,7 @@ async function pickAndPinVersion(): Promise<void> {
 
 async function toggleVersionPolicy(): Promise<void> {
     if (config.getServerExecutable()) {
-        vscode.window.showInformationMessage('smithy.server.version is ignored while smithy.server.executable is set.');
+        vscode.window.showInformationMessage(VERSION_IGNORED_MESSAGE);
         return;
     }
 
